@@ -1,0 +1,6 @@
+{
+  "name": "Digital Code Lab",
+  "description": "Interactive educational laboratory exploring ASCII, BCD, LED Matrix, Morse code, binary numbers, and digital signals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
