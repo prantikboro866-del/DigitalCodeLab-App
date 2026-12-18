@@ -406,6 +406,7 @@ class DigitalCodeLabUiTest {
                     onPlayTransmission = { labVm.playMorseTransmission() },
                     onStopTransmission = { labVm.stopMorseTransmission() },
                     onToggleSound = { labVm.toggleSound() },
+                    onToggleLiveTypingSound = { labVm.toggleMorseLiveTypingSound() },
                     modifier = Modifier.testTag("morse_list")
                 )
             }
@@ -420,8 +421,33 @@ class DigitalCodeLabUiTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("AUDIO: 750Hz ON").assertIsDisplayed()
 
-        // Text -> Morse encoding + Play/Stop button
+        // Live Key sound toggle + texting a name ("ADA") triggers live keying & beacon
         composeTestRule.onNodeWithTag("morse_list").performScrollToNode(hasTestTag("text_to_morse_card"))
+        composeTestRule.onNodeWithText("LIVE KEY: ON").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morse_live_typing_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("LIVE KEY: OFF").assertIsDisplayed()
+        assertFalse(labVm.uiState.value.morseLiveTypingSound)
+
+        composeTestRule.onNodeWithTag("morse_live_typing_toggle").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(labVm.uiState.value.morseLiveTypingSound)
+
+        // Mute audio track creation for fast JVM verification while keeping live typing beacon active
+        composeTestRule.onNodeWithTag("morse_text_clear_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("", labVm.uiState.value.morseTextInput)
+
+        composeTestRule.onNodeWithTag("morse_text_input").performTextReplacement("ADA")
+        composeTestRule.waitForIdle()
+        assertEquals("'A' (.-)", labVm.uiState.value.morseTypingChar)
+        assertTrue(labVm.uiState.value.morseBeaconActive)
+        composeTestRule.onNodeWithText(".- -.. .-").assertIsDisplayed()
+
+        // Drain delayed typing pulses and verify full-message Play/Stop still toggles independently
+        org.robolectric.shadows.ShadowLooper.runUiThreadTasksIncludingDelayedTasks()
+        composeTestRule.waitForIdle()
+
         composeTestRule.onNodeWithTag("morse_text_input").performTextReplacement("AB")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText(".- -...").assertIsDisplayed()

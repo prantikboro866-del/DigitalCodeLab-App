@@ -81,6 +81,8 @@ data class LabUiState(
     val morseBeaconActive: Boolean = false,
     val morseSignalType: String = "", // "DOT", "DASH", "PAUSE"
     val isMorsePlaying: Boolean = false,
+    val morseLiveTypingSound: Boolean = true,
+    val morseTypingChar: String = "",
 
     // Binary Lab State
     val binaryBits: List<Int> = listOf(0, 1, 0, 0, 0, 0, 0, 1), // 65
@@ -143,6 +145,9 @@ class LabViewModel(
     val uiState: StateFlow<LabUiState> = _uiState.asStateFlow()
 
     private var morseJob: Job? = null
+    private var morseTypingJob: Job? = null
+    private val morseTypingQueue = ArrayDeque<Pair<Char, String>>()
+    private val morseQueueLock = Any()
     private var scanJob: Job? = null
     private var asciiStepJob: Job? = null
     private var translationTimerJob: Job? = null
@@ -163,6 +168,7 @@ class LabViewModel(
         val savedCorrect = prefs.getInt("quiz_correct", (savedScore / 10).coerceIn(0, savedAnswered))
         val savedTopics = prefs.getStringSet("completed_topics", setOf("step1")) ?: setOf("step1")
         val savedPlaygroundText = prefs.getString("playground_text", "A") ?: "A"
+        val savedLiveTypingSound = prefs.getBoolean("morse_live_typing_sound", true)
 
         val topicScoresJson = prefs.getString("topic_scores_json", "{}") ?: "{}"
         val loadedTopicScores = mutableMapOf<String, Pair<Int, Int>>()
@@ -180,6 +186,7 @@ class LabViewModel(
             it.copy(
                 isDarkTheme = savedDark,
                 soundEnabled = savedSound,
+                morseLiveTypingSound = savedLiveTypingSound,
                 quizScore = savedScore,
                 quizTotalAnswered = savedAnswered,
                 quizTotalCorrect = savedCorrect,
@@ -507,12 +514,179 @@ class LabViewModel(
     }
 
     // --- MORSE ACTIONS ---
+    fun toggleMorseLiveTypingSound() {
+        val next = !_uiState.value.morseLiveTypingSound
+        prefs.edit().putBoolean("morse_live_typing_sound", next).apply()
+        _uiState.update { it.copy(morseLiveTypingSound = next) }
+        if (!next) {
+            stopMorseTypingAudio()
+        }
+    }
+
     fun setMorseTextInput(text: String) {
-        _uiState.update { it.copy(morseTextInput = text.take(24)) }
+        val previous = _uiState.value.morseTextInput
+        val updated = text.take(24)
+        _uiState.update { it.copy(morseTextInput = updated) }
+
+        if (!_uiState.value.morseLiveTypingSound || updated == previous) return
+
+        val isDeletion = updated.isEmpty() ||
+            (updated.length < previous.length && previous.startsWith(updated))
+
+        if (isDeletion) {
+            if (updated.isEmpty()) {
+                stopMorseTypingAudio()
+            }
+            return
+        }
+
+        if (_uiState.value.isMorsePlaying) {
+            stopMorseTransmission()
+        }
+
+        val isAppend = updated.startsWith(previous)
+        val newlyEntered: String = when {
+            isAppend -> updated.substring(previous.length)
+            updated.length == previous.length + 1 -> {
+                var diff = updated.length - 1
+                for (i in previous.indices) {
+                    if (updated[i] != previous[i]) {
+                        diff = i
+                        break
+                    }
+                }
+                updated[diff].toString()
+            }
+            else -> updated
+        }
+
+        val segments = newlyEntered.mapNotNull { ch ->
+            val upper = ch.uppercaseChar()
+            CodeRepository.morseMap[upper]?.let { upper to it }
+        }
+        if (segments.isEmpty()) return
+
+        val replacePendingQueue = !isAppend && newlyEntered.length > 1
+        if (replacePendingQueue) {
+            morseTypingJob?.cancel()
+        }
+
+        synchronized(morseQueueLock) {
+            if (replacePendingQueue) {
+                morseTypingQueue.clear()
+            }
+            // Keep typing queue responsive even on large pastes
+            while (morseTypingQueue.size + segments.size > 24 && morseTypingQueue.isNotEmpty()) {
+                morseTypingQueue.removeFirst()
+            }
+            segments.forEach { morseTypingQueue.addLast(it) }
+        }
+
+        if (morseTypingJob?.isActive != true) {
+            startMorseTypingConsumer()
+        }
+    }
+
+    private fun startMorseTypingConsumer() {
+        morseTypingJob = viewModelScope.launch {
+            try {
+                while (true) {
+                    val nextSegment = synchronized(morseQueueLock) {
+                        if (morseTypingQueue.isEmpty()) null else morseTypingQueue.removeFirst()
+                    } ?: break
+
+                    val (ch, pattern) = nextSegment
+                    val charDisplay = if (ch == ' ') "SPACE (/)" else "'$ch' ($pattern)"
+                    _uiState.update { it.copy(morseTypingChar = charDisplay) }
+
+                    if (pattern == "/") {
+                        _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "SPACE") }
+                        delay(160)
+                    } else {
+                        for (symbol in pattern) {
+                            when (symbol) {
+                                '.' -> {
+                                    _uiState.update { it.copy(morseBeaconActive = true, morseSignalType = "DOT") }
+                                    if (_uiState.value.soundEnabled) {
+                                        AudioToneGenerator.playTone(65)
+                                    } else {
+                                        delay(65)
+                                    }
+                                    _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "PAUSE") }
+                                    delay(50)
+                                }
+                                '-' -> {
+                                    _uiState.update { it.copy(morseBeaconActive = true, morseSignalType = "DASH") }
+                                    if (_uiState.value.soundEnabled) {
+                                        AudioToneGenerator.playTone(195)
+                                    } else {
+                                        delay(195)
+                                    }
+                                    _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "PAUSE") }
+                                    delay(50)
+                                }
+                            }
+                        }
+                        delay(120)
+                    }
+                }
+            } finally {
+                if (!_uiState.value.isMorsePlaying) {
+                    _uiState.update {
+                        it.copy(
+                            morseBeaconActive = false,
+                            morseSignalType = "",
+                            morseTypingChar = ""
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun stopMorseTypingAudio() {
+        synchronized(morseQueueLock) {
+            morseTypingQueue.clear()
+        }
+        morseTypingJob?.cancel()
+        morseTypingJob = null
+        if (!_uiState.value.isMorsePlaying) {
+            _uiState.update {
+                it.copy(
+                    morseBeaconActive = false,
+                    morseSignalType = "",
+                    morseTypingChar = ""
+                )
+            }
+        }
     }
 
     fun addMorseSymbol(symbol: String) {
         _uiState.update { it.copy(morsePaddleInput = (it.morsePaddleInput + symbol).take(64)) }
+        if ((symbol == "." || symbol == "-") && !_uiState.value.isMorsePlaying) {
+            stopMorseTypingAudio()
+            morseTypingJob = viewModelScope.launch {
+                try {
+                    val isDot = symbol == "."
+                    val ms = if (isDot) 65L else 195L
+                    _uiState.update {
+                        it.copy(
+                            morseBeaconActive = true,
+                            morseSignalType = if (isDot) "DOT" else "DASH"
+                        )
+                    }
+                    if (_uiState.value.soundEnabled) {
+                        AudioToneGenerator.playTone(ms)
+                    } else {
+                        delay(ms)
+                    }
+                } finally {
+                    if (!_uiState.value.isMorsePlaying) {
+                        _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "") }
+                    }
+                }
+            }
+        }
     }
 
     fun clearMorsePaddle() {
@@ -523,9 +697,10 @@ class LabViewModel(
         val morseCode = CodeRepository.textToMorse(_uiState.value.morseTextInput)
         if (morseCode.isEmpty()) return
 
+        stopMorseTypingAudio()
         morseJob?.cancel()
         morseJob = viewModelScope.launch {
-            _uiState.update { it.copy(isMorsePlaying = true) }
+            _uiState.update { it.copy(isMorsePlaying = true, morseTypingChar = "") }
             try {
                 for (char in morseCode) {
                     when (char) {
@@ -1200,6 +1375,7 @@ class LabViewModel(
         cancelCloudSync()
         asciiStepJob?.cancel()
         morseJob?.cancel()
+        morseTypingJob?.cancel()
         scanJob?.cancel()
         translationTimerJob?.cancel()
         translationBeaconJob?.cancel()

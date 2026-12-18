@@ -404,7 +404,8 @@ internal fun LabShellContent(
                                 onClearPaddle = { viewModel.clearMorsePaddle() },
                                 onPlayTransmission = { viewModel.playMorseTransmission() },
                                 onStopTransmission = { viewModel.stopMorseTransmission() },
-                                onToggleSound = { viewModel.toggleSound() }
+                                onToggleSound = { viewModel.toggleSound() },
+                                onToggleLiveTypingSound = { viewModel.toggleMorseLiveTypingSound() }
                             )
                             LabScreen.BINARY -> BinaryScreen(
                                 uiState = uiState,

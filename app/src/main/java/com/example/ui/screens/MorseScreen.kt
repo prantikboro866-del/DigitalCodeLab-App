@@ -21,12 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Radio
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
@@ -36,7 +37,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -70,6 +73,7 @@ fun MorseScreen(
     onPlayTransmission: () -> Unit,
     onStopTransmission: () -> Unit,
     onToggleSound: () -> Unit,
+    onToggleLiveTypingSound: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val isDark = uiState.isDarkTheme
@@ -152,7 +156,7 @@ fun MorseScreen(
                             modifier = Modifier.testTag("morse_sound_toggle")
                         ) {
                             Icon(
-                                imageVector = if (soundOn) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
+                                imageVector = if (soundOn) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                                 contentDescription = "Toggle sound",
                                 tint = if (soundOn) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -206,10 +210,17 @@ fun MorseScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = if (isPlaying) "SIGNAL: TRANSMITTING [ $signalType ]" else "SIGNAL: STANDBY",
+                                text = when {
+                                    isPlaying -> "SIGNAL: TRANSMITTING [ $signalType ]"
+                                    uiState.morseTypingChar.isNotEmpty() -> "TYPING: ${uiState.morseTypingChar}"
+                                    else -> "SIGNAL: STANDBY"
+                                },
                                 fontSize = 10.sp,
                                 fontFamily = FontFamily.Monospace,
-                                color = if (isPlaying) NeonAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = when {
+                                    isPlaying || uiState.morseTypingChar.isNotEmpty() -> NeonAmber
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                },
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
@@ -233,20 +244,76 @@ fun MorseScreen(
                 testTag = "text_to_morse_card"
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(
-                        text = "TEXT -> MORSE ENCODER",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = NeonCyan
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "TEXT -> MORSE ENCODER",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = NeonCyan
+                        )
+
+                        val liveTypeActive = uiState.morseLiveTypingSound && soundOn
+                        Surface(
+                            onClick = onToggleLiveTypingSound,
+                            shape = RoundedCornerShape(50),
+                            color = if (liveTypeActive) NeonGreen.copy(alpha = 0.16f) else Color.Transparent,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                if (liveTypeActive) NeonGreen.copy(alpha = 0.55f)
+                                else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("morse_live_typing_toggle")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = if (liveTypeActive) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                                    contentDescription = "Toggle live typing sound",
+                                    tint = if (liveTypeActive) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (uiState.morseLiveTypingSound) "LIVE KEY: ON" else "LIVE KEY: OFF",
+                                    fontSize = 10.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (liveTypeActive) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
 
                     Spacer(modifier = Modifier.height(10.dp))
 
                     OutlinedTextField(
                         value = uiState.morseTextInput,
                         onValueChange = { onTextInputChange(it) },
-                        label = { Text("Type text to encode (e.g. SOS)") },
+                        label = { Text("Type any name or text (plays Morse live)") },
+                        singleLine = true,
+                        trailingIcon = {
+                            if (uiState.morseTextInput.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { onTextInputChange("") },
+                                    modifier = Modifier.testTag("morse_text_clear_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear text",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("morse_text_input"),
@@ -430,7 +497,7 @@ fun MorseScreen(
                                 .weight(1f)
                                 .testTag("morse_clear_button")
                         ) {
-                            Icon(Icons.Default.Backspace, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Clear", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         }
