@@ -1,25 +1,36 @@
 package com.example.ui.viewmodel
 
-import android.app.Application
-import android.content.Context
-import androidx.lifecycle.AndroidViewModel
+import android.content.SharedPreferences
+import android.util.Log
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.CodeRepository
+import com.example.data.LabProgressRepository
 import com.example.data.LabScreen
 import com.example.data.MatrixPreset
 import com.example.data.QuestionType
+import com.example.data.QuizAttempt
 import com.example.data.QuizQuestion
+import com.example.data.QuizSectionTab
+import com.example.data.TranslationCategory
+import com.example.data.TranslationChallenge
+import com.example.data.TranslationChallengeGenerator
 import com.example.ui.components.AudioToneGenerator
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.random.Random
+
+private const val TAG = "LabViewModel"
 
 data class PlaygroundState(
     val inputMode: String = "TEXT", // "TEXT", "BINARY", "HEX", "DECIMAL"
@@ -38,6 +49,11 @@ data class LabUiState(
     val currentScreen: LabScreen = LabScreen.HOME,
     val isDarkTheme: Boolean = true,
     val soundEnabled: Boolean = true,
+
+    // Cloud Sync State
+    val cloudSynced: Boolean = false,
+    val cloudSyncError: String? = null,
+    val recentQuizAttempts: List<QuizAttempt> = emptyList(),
 
     // ASCII Lab State
     val asciiSingleChar: String = "A",
@@ -79,10 +95,33 @@ data class LabUiState(
     val quizCorrect: Boolean = false,
     val quizScore: Int = 0,
     val quizTotalAnswered: Int = 0,
+    val quizTotalCorrect: Int = 0,
     val quizCurrentSessionScore: Int = 0,
     val quizCurrentSessionTotal: Int = 0,
     val quizSessionCompleted: Boolean = false,
     val topicScores: Map<String, Pair<Int, Int>> = emptyMap(), // topic -> Pair(score, total)
+
+    // Interactive ASCII / BCD / Morse Translation Testing Arena
+    val quizSectionTab: QuizSectionTab = QuizSectionTab.TRANSLATION_TEST,
+    val translationCategory: TranslationCategory = TranslationCategory.MIXED,
+    val translationTimedMode: Boolean = false,
+    val translationTimeLeftSec: Int = 60,
+    val translationDeck: List<TranslationChallenge> = emptyList(),
+    val translationIndex: Int = 0,
+    val translationAnswerInput: String = "",
+    val translationBitSwitches: List<Int> = List(8) { 0 },
+    val translationBcdNibble0: List<Int> = List(4) { 0 },
+    val translationBcdNibble1: List<Int> = List(4) { 0 },
+    val translationSubmitted: Boolean = false,
+    val translationCorrect: Boolean = false,
+    val translationSessionScore: Int = 0,
+    val translationSessionCorrectCount: Int = 0,
+    val translationSessionAnsweredCount: Int = 0,
+    val translationStreak: Int = 0,
+    val translationBestStreak: Int = 0,
+    val translationSessionCompleted: Boolean = false,
+    val translationBeaconLit: Boolean = false,
+    val translationBeaconPlaying: Boolean = false,
 
     // Split-Panel Playground State
     val playground: PlaygroundState = PlaygroundState(),
@@ -92,30 +131,39 @@ data class LabUiState(
     val recentTopics: List<String> = listOf("ASCII Code", "Binary Number Lab")
 )
 
-class LabViewModel(application: Application) : AndroidViewModel(application) {
-
-    private val prefs = application.getSharedPreferences("digital_code_lab_prefs", Context.MODE_PRIVATE)
+class LabViewModel(
+    private val prefs: SharedPreferences,
+    private val repository: LabProgressRepository? = null,
+    private val currentUserId: String = "",
+    private val userDisplayName: String = "",
+    private val userPhotoUrl: String? = null
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(LabUiState())
     val uiState: StateFlow<LabUiState> = _uiState.asStateFlow()
 
     private var morseJob: Job? = null
     private var scanJob: Job? = null
+    private var asciiStepJob: Job? = null
+    private var translationTimerJob: Job? = null
+    private var translationBeaconJob: Job? = null
+    private var quizAttemptRecorded: Boolean = false
+    private var translationAttemptRecorded: Boolean = false
+    private val syncJobs = mutableListOf<Job>()
 
     init {
-        // Load initial preset into matrix: Space Invader 16x16
         val initialPreset = CodeRepository.matrixPresets16x16.firstOrNull() ?: CodeRepository.matrixPresets[0]
         loadMatrixPreset(initialPreset)
 
-        // Load saved preferences from local storage
+        // Load local cache defaults
         val savedDark = prefs.getBoolean("is_dark_theme", true)
         val savedSound = prefs.getBoolean("sound_enabled", true)
         val savedScore = prefs.getInt("quiz_score", 0)
         val savedAnswered = prefs.getInt("quiz_answered", 0)
+        val savedCorrect = prefs.getInt("quiz_correct", (savedScore / 10).coerceIn(0, savedAnswered))
         val savedTopics = prefs.getStringSet("completed_topics", setOf("step1")) ?: setOf("step1")
         val savedPlaygroundText = prefs.getString("playground_text", "A") ?: "A"
 
-        // Load saved topic scores
         val topicScoresJson = prefs.getString("topic_scores_json", "{}") ?: "{}"
         val loadedTopicScores = mutableMapOf<String, Pair<Int, Int>>()
         try {
@@ -124,8 +172,8 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
                 val arr = json.getJSONArray(key)
                 loadedTopicScores[key] = Pair(arr.getInt(0), arr.getInt(1))
             }
-        } catch (e: Exception) {
-            // fallback
+        } catch (_: Exception) {
+            // fallback to empty map
         }
 
         _uiState.update {
@@ -134,11 +182,137 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
                 soundEnabled = savedSound,
                 quizScore = savedScore,
                 quizTotalAnswered = savedAnswered,
+                quizTotalCorrect = savedCorrect,
                 completedTopics = savedTopics,
                 topicScores = loadedTopicScores,
-                playground = it.playground.copy(textInput = savedPlaygroundText)
+                playground = buildPlaygroundFromText(it.playground, savedPlaygroundText),
+                translationDeck = TranslationChallengeGenerator.generateDeck(TranslationCategory.MIXED, count = 6)
             )
         }
+
+        startCloudSync(
+            initialScore = savedScore,
+            initialAnswered = savedAnswered,
+            initialTopics = savedTopics,
+            initialPlaygroundText = savedPlaygroundText
+        )
+    }
+
+    private fun startCloudSync(
+        initialScore: Int,
+        initialAnswered: Int,
+        initialTopics: Set<String>,
+        initialPlaygroundText: String
+    ) {
+        if (currentUserId.isBlank() || repository == null) return
+
+        syncJobs += viewModelScope.launch {
+            val ensured = repository.ensureUserProfile(
+                userId = currentUserId,
+                displayName = userDisplayName,
+                photoUrl = userPhotoUrl,
+                initialQuizScore = initialScore,
+                initialAnswered = initialAnswered,
+                initialCompletedTopics = initialTopics,
+                initialPlaygroundText = initialPlaygroundText
+            )
+            ensured.onFailure { error ->
+                Log.w(TAG, "Profile sync warning", error)
+                _uiState.update { it.copy(cloudSyncError = error.localizedMessage ?: "Cloud sync unavailable") }
+            }
+        }
+
+        syncJobs += viewModelScope.launch {
+            repository.observeUserProfile(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing user profile", rootError)
+                    _uiState.update {
+                        it.copy(cloudSyncError = rootError.message ?: "Failed to sync profile")
+                    }
+                }
+                .collect { profile ->
+                    if (profile != null) {
+                        val cloudTopics = profile.completedTopics.toSet().ifEmpty { setOf("step1") }
+                        val cloudScore = profile.totalQuizScore.toInt()
+                        val cloudAnswered = profile.totalAnswered.toInt()
+                        val cloudPlayground = profile.playgroundText?.takeIf { it.isNotEmpty() }
+
+                        prefs.edit()
+                            .putInt("quiz_score", cloudScore)
+                            .putInt("quiz_answered", cloudAnswered)
+                            .putStringSet("completed_topics", cloudTopics)
+                            .apply()
+
+                        _uiState.update { state ->
+                            val restoredCorrect = if (cloudAnswered > state.quizTotalAnswered && state.quizTotalCorrect == 0) {
+                                (cloudScore / 10).coerceIn(0, cloudAnswered)
+                            } else {
+                                state.quizTotalCorrect.coerceAtMost(cloudAnswered)
+                            }
+                            state.copy(
+                                cloudSynced = true,
+                                cloudSyncError = null,
+                                quizScore = cloudScore,
+                                quizTotalAnswered = cloudAnswered,
+                                quizTotalCorrect = restoredCorrect,
+                                completedTopics = cloudTopics,
+                                playground = if (cloudPlayground != null && state.playground.textInput == "A") {
+                                    buildPlaygroundFromText(state.playground, cloudPlayground)
+                                } else state.playground
+                            )
+                        }
+                    }
+                }
+        }
+
+        syncJobs += viewModelScope.launch {
+            repository.observeTopicProgress(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w(TAG, "Error observing topic progress", rootError)
+                }
+                .collect { topicsList ->
+                    if (topicsList.isNotEmpty()) {
+                        val mapped = topicsList.associate {
+                            it.topic to Pair(it.score.toInt(), it.answered.toInt())
+                        }
+                        val topicJson = JSONObject()
+                        mapped.forEach { (k, v) ->
+                            topicJson.put(k, JSONArray().put(v.first).put(v.second))
+                        }
+                        prefs.edit().putString("topic_scores_json", topicJson.toString()).apply()
+                        _uiState.update { it.copy(topicScores = mapped) }
+                    }
+                }
+        }
+
+        syncJobs += viewModelScope.launch {
+            repository.observeQuizAttempts(currentUserId)
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w(TAG, "Error observing quiz attempts", firestoreError ?: error)
+                }
+                .collect { attempts ->
+                    _uiState.update { it.copy(recentQuizAttempts = attempts) }
+                }
+        }
+    }
+
+    fun cancelCloudSync() {
+        syncJobs.forEach { it.cancel() }
+        syncJobs.clear()
     }
 
     fun navigateTo(screen: LabScreen) {
@@ -169,9 +343,10 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
     fun setAsciiSingleChar(charStr: String) {
         val validChar = if (charStr.isNotEmpty()) charStr.takeLast(1) else "A"
         _uiState.update { it.copy(asciiSingleChar = validChar, asciiPipelineStep = 0) }
-        viewModelScope.launch {
+        asciiStepJob?.cancel()
+        asciiStepJob = viewModelScope.launch {
             for (step in 1..4) {
-                delay(300)
+                delay(220)
                 _uiState.update { it.copy(asciiPipelineStep = step) }
             }
         }
@@ -337,7 +512,7 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun addMorseSymbol(symbol: String) {
-        _uiState.update { it.copy(morsePaddleInput = it.morsePaddleInput + symbol) }
+        _uiState.update { it.copy(morsePaddleInput = (it.morsePaddleInput + symbol).take(64)) }
     }
 
     fun clearMorsePaddle() {
@@ -351,25 +526,28 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
         morseJob?.cancel()
         morseJob = viewModelScope.launch {
             _uiState.update { it.copy(isMorsePlaying = true) }
-            for (char in morseCode) {
-                when (char) {
-                    '.' -> {
-                        _uiState.update { it.copy(morseBeaconActive = true, morseSignalType = "DOT") }
-                        if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(100) else delay(100)
-                        _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "PAUSE") }
-                        delay(100)
+            try {
+                for (char in morseCode) {
+                    when (char) {
+                        '.' -> {
+                            _uiState.update { it.copy(morseBeaconActive = true, morseSignalType = "DOT") }
+                            if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(100) else delay(100)
+                            _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "PAUSE") }
+                            delay(100)
+                        }
+                        '-' -> {
+                            _uiState.update { it.copy(morseBeaconActive = true, morseSignalType = "DASH") }
+                            if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(300) else delay(300)
+                            _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "PAUSE") }
+                            delay(100)
+                        }
+                        ' ' -> delay(250)
+                        '/' -> delay(500)
                     }
-                    '-' -> {
-                        _uiState.update { it.copy(morseBeaconActive = true, morseSignalType = "DASH") }
-                        if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(300) else delay(300)
-                        _uiState.update { it.copy(morseBeaconActive = false, morseSignalType = "PAUSE") }
-                        delay(100)
-                    }
-                    ' ' -> delay(250)
-                    '/' -> delay(500)
                 }
+            } finally {
+                _uiState.update { it.copy(isMorsePlaying = false, morseBeaconActive = false, morseSignalType = "") }
             }
-            _uiState.update { it.copy(isMorsePlaying = false, morseBeaconActive = false, morseSignalType = "") }
         }
     }
 
@@ -409,6 +587,7 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setQuizTopic(topic: String) {
+        quizAttemptRecorded = false
         _uiState.update {
             it.copy(
                 selectedQuizTopic = topic,
@@ -456,19 +635,19 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
 
         val newGlobalScore = if (isCorrect) state.quizScore + 10 else state.quizScore
         val newGlobalAnswered = state.quizTotalAnswered + 1
+        val newGlobalCorrect = if (isCorrect) state.quizTotalCorrect + 1 else state.quizTotalCorrect
         val newSessionScore = if (isCorrect) state.quizCurrentSessionScore + 10 else state.quizCurrentSessionScore
         val newSessionTotal = state.quizCurrentSessionTotal + 1
 
-        // Update topic score record
         val topic = currentQ.topic
         val currentTopicRecord = state.topicScores[topic] ?: Pair(0, 0)
-        val updatedTopicScores = state.topicScores.toMutableMap()
-        updatedTopicScores[topic] = Pair(
+        val updatedTopicPair = Pair(
             currentTopicRecord.first + (if (isCorrect) 10 else 0),
             currentTopicRecord.second + 1
         )
+        val updatedTopicScores = state.topicScores.toMutableMap()
+        updatedTopicScores[topic] = updatedTopicPair
 
-        // Save to SharedPreferences (local storage)
         val topicJson = JSONObject()
         updatedTopicScores.forEach { (k, v) ->
             topicJson.put(k, JSONArray().put(v.first).put(v.second))
@@ -477,22 +656,56 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
         prefs.edit()
             .putInt("quiz_score", newGlobalScore)
             .putInt("quiz_answered", newGlobalAnswered)
+            .putInt("quiz_correct", newGlobalCorrect)
             .putString("topic_scores_json", topicJson.toString())
             .apply()
 
         val isLastQuestion = state.currentQuizIndex >= questions.size - 1
+        val shouldRecordAttempt = isLastQuestion && !quizAttemptRecorded
+        if (shouldRecordAttempt) {
+            quizAttemptRecorded = true
+        }
 
+        // Keep quizSessionCompleted = false so the user can inspect instant feedback on the last question
+        // before advancing via nextQuizQuestion() ("View Final Score").
         _uiState.update {
             it.copy(
                 quizSubmitted = true,
                 quizCorrect = isCorrect,
                 quizScore = newGlobalScore,
                 quizTotalAnswered = newGlobalAnswered,
+                quizTotalCorrect = newGlobalCorrect,
                 quizCurrentSessionScore = newSessionScore,
                 quizCurrentSessionTotal = newSessionTotal,
-                quizSessionCompleted = isLastQuestion,
                 topicScores = updatedTopicScores
             )
+        }
+
+        // Sync updates to Firestore
+        if (currentUserId.isNotBlank() && repository != null) {
+            viewModelScope.launch {
+                repository.syncProgressTotals(
+                    userId = currentUserId,
+                    totalQuizScore = newGlobalScore,
+                    totalAnswered = newGlobalAnswered,
+                    completedTopics = state.completedTopics,
+                    playgroundText = state.playground.textInput
+                )
+                repository.upsertTopicProgress(
+                    userId = currentUserId,
+                    topic = topic,
+                    score = updatedTopicPair.first,
+                    answered = updatedTopicPair.second
+                )
+                if (shouldRecordAttempt) {
+                    repository.recordQuizAttempt(
+                        userId = currentUserId,
+                        topic = state.selectedQuizTopic,
+                        score = newSessionScore,
+                        totalQuestions = newSessionTotal.coerceAtLeast(1)
+                    )
+                }
+            }
         }
     }
 
@@ -511,12 +724,12 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         } else {
-            // Completed current session
             _uiState.update { it.copy(quizSessionCompleted = true) }
         }
     }
 
     fun restartQuizSession() {
+        quizAttemptRecorded = false
         _uiState.update {
             it.copy(
                 currentQuizIndex = 0,
@@ -531,7 +744,321 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // --- INTERACTIVE TRANSLATION TESTING ARENA (ASCII / BCD / MORSE) ---
+    fun selectQuizSectionTab(tab: QuizSectionTab) {
+        if (tab != QuizSectionTab.TRANSLATION_TEST) {
+            translationBeaconJob?.cancel()
+        }
+        _uiState.update { it.copy(quizSectionTab = tab) }
+    }
+
+    fun openTranslationTest(category: TranslationCategory = TranslationCategory.MIXED) {
+        navigateTo(LabScreen.QUIZ)
+        _uiState.update { it.copy(quizSectionTab = QuizSectionTab.TRANSLATION_TEST) }
+        startTranslationChallenge(category = category, timedMode = _uiState.value.translationTimedMode)
+    }
+
+    fun startTranslationChallenge(
+        category: TranslationCategory = _uiState.value.translationCategory,
+        timedMode: Boolean = _uiState.value.translationTimedMode
+    ) {
+        translationTimerJob?.cancel()
+        translationBeaconJob?.cancel()
+        translationAttemptRecorded = false
+        val deck = TranslationChallengeGenerator.generateDeck(category, count = 6)
+        _uiState.update {
+            it.copy(
+                translationCategory = category,
+                translationTimedMode = timedMode,
+                translationTimeLeftSec = 60,
+                translationDeck = deck,
+                translationIndex = 0,
+                translationAnswerInput = "",
+                translationBitSwitches = List(8) { 0 },
+                translationBcdNibble0 = List(4) { 0 },
+                translationBcdNibble1 = List(4) { 0 },
+                translationSubmitted = false,
+                translationCorrect = false,
+                translationSessionScore = 0,
+                translationSessionCorrectCount = 0,
+                translationSessionAnsweredCount = 0,
+                translationStreak = 0,
+                translationBestStreak = 0,
+                translationSessionCompleted = false,
+                translationBeaconLit = false,
+                translationBeaconPlaying = false
+            )
+        }
+        if (timedMode) {
+            translationTimerJob = viewModelScope.launch {
+                while (_uiState.value.translationTimeLeftSec > 0 && !_uiState.value.translationSessionCompleted) {
+                    delay(1000L)
+                    val nextTime = (_uiState.value.translationTimeLeftSec - 1).coerceAtLeast(0)
+                    val timedOut = nextTime == 0
+                    _uiState.update {
+                        it.copy(
+                            translationTimeLeftSec = nextTime,
+                            translationSessionCompleted = it.translationSessionCompleted || timedOut
+                        )
+                    }
+                    if (timedOut) {
+                        val s = _uiState.value
+                        if (currentUserId.isNotBlank() && repository != null && s.translationSessionAnsweredCount > 0 && !translationAttemptRecorded) {
+                            translationAttemptRecorded = true
+                            repository.recordQuizAttempt(
+                                userId = currentUserId,
+                                topic = s.translationCategory.topicKey,
+                                score = s.translationSessionScore.coerceIn(0, 1000),
+                                totalQuestions = s.translationSessionAnsweredCount.coerceIn(1, 100)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun setTranslationAnswerInput(text: String) {
+        if (_uiState.value.translationSubmitted) return
+        _uiState.update { it.copy(translationAnswerInput = text.take(48)) }
+    }
+
+    fun toggleTranslationBit(bitIndex: Int) {
+        if (_uiState.value.translationSubmitted || bitIndex !in 0..7) return
+        _uiState.update { state ->
+            val updated = state.translationBitSwitches.toMutableList()
+            updated[bitIndex] = if (updated[bitIndex] == 1) 0 else 1
+            val binaryString = updated.joinToString("")
+            state.copy(
+                translationBitSwitches = updated,
+                translationAnswerInput = binaryString
+            )
+        }
+    }
+
+    fun toggleTranslationBcdBit(nibbleIndex: Int, bitIndex: Int) {
+        if (_uiState.value.translationSubmitted || bitIndex !in 0..3) return
+        _uiState.update { state ->
+            val n0 = state.translationBcdNibble0.toMutableList()
+            val n1 = state.translationBcdNibble1.toMutableList()
+            if (nibbleIndex == 0) {
+                n0[bitIndex] = if (n0[bitIndex] == 1) 0 else 1
+            } else {
+                n1[bitIndex] = if (n1[bitIndex] == 1) 0 else 1
+            }
+            val formatted = "${n0.joinToString("")} ${n1.joinToString("")}"
+            state.copy(
+                translationBcdNibble0 = n0,
+                translationBcdNibble1 = n1,
+                translationAnswerInput = formatted
+            )
+        }
+    }
+
+    fun appendTranslationMorse(symbol: String) {
+        if (_uiState.value.translationSubmitted) return
+        _uiState.update { state ->
+            val next = (state.translationAnswerInput + symbol).take(48)
+            state.copy(translationAnswerInput = next)
+        }
+        if (symbol == "." || symbol == "-") {
+            translationBeaconJob?.cancel()
+            translationBeaconJob = viewModelScope.launch {
+                try {
+                    _uiState.update { it.copy(translationBeaconLit = true) }
+                    val ms = if (symbol == ".") 90L else 220L
+                    if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(ms) else delay(ms)
+                } finally {
+                    _uiState.update { it.copy(translationBeaconLit = false, translationBeaconPlaying = false) }
+                }
+            }
+        }
+    }
+
+    fun backspaceTranslationInput() {
+        if (_uiState.value.translationSubmitted) return
+        _uiState.update { state ->
+            state.copy(translationAnswerInput = state.translationAnswerInput.dropLast(1))
+        }
+    }
+
+    fun clearTranslationInput() {
+        if (_uiState.value.translationSubmitted) return
+        _uiState.update {
+            it.copy(
+                translationAnswerInput = "",
+                translationBitSwitches = List(8) { 0 },
+                translationBcdNibble0 = List(4) { 0 },
+                translationBcdNibble1 = List(4) { 0 }
+            )
+        }
+    }
+
+    fun playTranslationMorseBeacon() {
+        val current = _uiState.value.translationDeck.getOrNull(_uiState.value.translationIndex) ?: return
+        val signal = current.morsePreviewSignal ?: return
+        if (signal.isEmpty()) return
+
+        translationBeaconJob?.cancel()
+        translationBeaconJob = viewModelScope.launch {
+            _uiState.update { it.copy(translationBeaconPlaying = true) }
+            try {
+                for (ch in signal) {
+                    when (ch) {
+                        '.' -> {
+                            _uiState.update { it.copy(translationBeaconLit = true) }
+                            if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(100) else delay(100)
+                            _uiState.update { it.copy(translationBeaconLit = false) }
+                            delay(100)
+                        }
+                        '-' -> {
+                            _uiState.update { it.copy(translationBeaconLit = true) }
+                            if (_uiState.value.soundEnabled) AudioToneGenerator.playTone(280) else delay(280)
+                            _uiState.update { it.copy(translationBeaconLit = false) }
+                            delay(100)
+                        }
+                        ' ' -> delay(240)
+                    }
+                }
+            } finally {
+                _uiState.update { it.copy(translationBeaconPlaying = false, translationBeaconLit = false) }
+            }
+        }
+    }
+
+    fun submitTranslationAnswer() {
+        val state = _uiState.value
+        if (state.translationSubmitted || state.translationSessionCompleted) return
+        val challenge = state.translationDeck.getOrNull(state.translationIndex) ?: return
+
+        val isCorrect = TranslationChallengeGenerator.evaluateAnswer(challenge, state.translationAnswerInput)
+        val nextStreak = if (isCorrect) state.translationStreak + 1 else 0
+        val nextBestStreak = maxOf(state.translationBestStreak, nextStreak)
+        val pointsEarned = if (isCorrect) (15 + ((nextStreak - 1).coerceAtMost(4) * 5)) else 0
+
+        val newSessionScore = state.translationSessionScore + pointsEarned
+        val newSessionCorrect = state.translationSessionCorrectCount + (if (isCorrect) 1 else 0)
+        val newSessionAnswered = state.translationSessionAnsweredCount + 1
+
+        val newGlobalScore = state.quizScore + pointsEarned
+        val newGlobalAnswered = state.quizTotalAnswered + 1
+        val newGlobalCorrect = if (isCorrect) state.quizTotalCorrect + 1 else state.quizTotalCorrect
+
+        val topicKey = challenge.category.topicKey
+        val existingTopic = state.topicScores[topicKey] ?: Pair(0, 0)
+        val updatedTopicPair = Pair(
+            existingTopic.first + pointsEarned,
+            existingTopic.second + 1
+        )
+        val updatedTopicScores = state.topicScores.toMutableMap()
+        updatedTopicScores[topicKey] = updatedTopicPair
+
+        val topicJson = JSONObject()
+        updatedTopicScores.forEach { (k, v) ->
+            topicJson.put(k, JSONArray().put(v.first).put(v.second))
+        }
+        prefs.edit()
+            .putInt("quiz_score", newGlobalScore)
+            .putInt("quiz_answered", newGlobalAnswered)
+            .putInt("quiz_correct", newGlobalCorrect)
+            .putString("topic_scores_json", topicJson.toString())
+            .apply()
+
+        val isLast = state.translationIndex >= state.translationDeck.size - 1
+        if (isLast) {
+            translationTimerJob?.cancel()
+        }
+        val shouldRecordAttempt = isLast && !translationAttemptRecorded
+        if (shouldRecordAttempt) {
+            translationAttemptRecorded = true
+        }
+
+        // Keep translationSessionCompleted = false so the user sees the final breakdown
+        // and taps "Finish Test" via nextTranslationChallenge().
+        _uiState.update {
+            it.copy(
+                translationSubmitted = true,
+                translationCorrect = isCorrect,
+                translationStreak = nextStreak,
+                translationBestStreak = nextBestStreak,
+                translationSessionScore = newSessionScore,
+                translationSessionCorrectCount = newSessionCorrect,
+                translationSessionAnsweredCount = newSessionAnswered,
+                quizScore = newGlobalScore,
+                quizTotalAnswered = newGlobalAnswered,
+                quizTotalCorrect = newGlobalCorrect,
+                topicScores = updatedTopicScores
+            )
+        }
+
+        if (currentUserId.isNotBlank() && repository != null) {
+            viewModelScope.launch {
+                repository.syncProgressTotals(
+                    userId = currentUserId,
+                    totalQuizScore = newGlobalScore,
+                    totalAnswered = newGlobalAnswered,
+                    completedTopics = state.completedTopics,
+                    playgroundText = state.playground.textInput
+                )
+                repository.upsertTopicProgress(
+                    userId = currentUserId,
+                    topic = topicKey,
+                    score = updatedTopicPair.first,
+                    answered = updatedTopicPair.second
+                )
+                if (shouldRecordAttempt) {
+                    repository.recordQuizAttempt(
+                        userId = currentUserId,
+                        topic = state.translationCategory.topicKey,
+                        score = newSessionScore.coerceIn(0, 1000),
+                        totalQuestions = newSessionAnswered.coerceIn(1, 100)
+                    )
+                }
+            }
+        }
+    }
+
+    fun nextTranslationChallenge() {
+        translationBeaconJob?.cancel()
+        val state = _uiState.value
+        val nextIndex = state.translationIndex + 1
+        if (nextIndex < state.translationDeck.size) {
+            _uiState.update {
+                it.copy(
+                    translationIndex = nextIndex,
+                    translationAnswerInput = "",
+                    translationBitSwitches = List(8) { 0 },
+                    translationBcdNibble0 = List(4) { 0 },
+                    translationBcdNibble1 = List(4) { 0 },
+                    translationSubmitted = false,
+                    translationCorrect = false,
+                    translationBeaconLit = false,
+                    translationBeaconPlaying = false
+                )
+            }
+        } else {
+            translationTimerJob?.cancel()
+            _uiState.update { it.copy(translationSessionCompleted = true) }
+        }
+    }
+
     // --- SPLIT-PANEL PLAYGROUND ACTIONS ---
+    private fun buildPlaygroundFromText(base: PlaygroundState, text: String): PlaygroundState {
+        val limited = text.take(16)
+        val firstChar = if (limited.isNotEmpty()) limited[0] else ' '
+        val dec = firstChar.code.coerceIn(0, 255)
+        val bin = dec.toString(2).padStart(8, '0')
+        val hex = dec.toString(16).uppercase().padStart(2, '0')
+        val switches = (7 downTo 0).map { (dec shr it) and 1 }
+        return base.copy(
+            textInput = limited,
+            decimalInput = dec.toString(),
+            binaryInput = bin,
+            hexInput = hex,
+            activeBitSwitches = switches
+        )
+    }
+
     fun setPlaygroundInputMode(mode: String) {
         _uiState.update { it.copy(playground = it.playground.copy(inputMode = mode)) }
     }
@@ -539,29 +1066,14 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
     fun setPlaygroundTextInput(text: String) {
         val limited = text.take(16)
         prefs.edit().putString("playground_text", limited).apply()
-
-        val firstChar = if (limited.isNotEmpty()) limited[0] else ' '
-        val dec = firstChar.code.coerceIn(0, 255)
-        val bin = dec.toString(2).padStart(8, '0')
-        val hex = dec.toString(16).uppercase().padStart(2, '0')
-        val switches = (7 downTo 0).map { (dec shr it) and 1 }
-
         _uiState.update {
-            it.copy(
-                playground = it.playground.copy(
-                    textInput = limited,
-                    decimalInput = dec.toString(),
-                    binaryInput = bin,
-                    hexInput = hex,
-                    activeBitSwitches = switches
-                )
-            )
+            it.copy(playground = buildPlaygroundFromText(it.playground, limited))
         }
     }
 
     fun setPlaygroundBinaryInput(binStr: String) {
         val clean = binStr.filter { it == '0' || it == '1' }.take(8)
-        val dec = try { clean.toInt(2) } catch (e: Exception) { 0 }
+        val dec = try { clean.toInt(2) } catch (_: Exception) { 0 }
         val hex = dec.toString(16).uppercase().padStart(2, '0')
         val ch = if (dec in 32..126) dec.toChar().toString() else " "
         val padded = clean.padStart(8, '0')
@@ -582,7 +1094,7 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setPlaygroundHexInput(hexStr: String) {
         val clean = hexStr.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(2)
-        val dec = try { clean.toInt(16) } catch (e: Exception) { 0 }
+        val dec = try { clean.toInt(16) } catch (_: Exception) { 0 }
         val bin = dec.toString(2).padStart(8, '0')
         val ch = if (dec in 32..126) dec.toChar().toString() else " "
         val switches = (7 downTo 0).map { (dec shr it) and 1 }
@@ -664,10 +1176,32 @@ class LabViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- ROADMAP & PROGRESS ---
     fun markTopicCompleted(topicId: String) {
-        _uiState.update {
-            val updated = it.completedTopics + topicId
-            prefs.edit().putStringSet("completed_topics", updated).apply()
-            it.copy(completedTopics = updated)
+        val current = _uiState.value.completedTopics
+        val updated = if (current.contains(topicId) && current.size > 1) {
+            current - topicId
+        } else {
+            current + topicId
         }
+        prefs.edit().putStringSet("completed_topics", updated).apply()
+        _uiState.update { it.copy(completedTopics = updated) }
+
+        if (currentUserId.isNotBlank() && repository != null) {
+            viewModelScope.launch {
+                repository.syncCompletedTopics(
+                    userId = currentUserId,
+                    completedTopics = updated
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cancelCloudSync()
+        asciiStepJob?.cancel()
+        morseJob?.cancel()
+        scanJob?.cancel()
+        translationTimerJob?.cancel()
+        translationBeaconJob?.cancel()
     }
 }

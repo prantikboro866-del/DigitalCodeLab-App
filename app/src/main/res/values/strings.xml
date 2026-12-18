@@ -1,3 +1,10 @@
 <resources>
     <string name="app_name">Digital Code Lab</string>
+    <string name="auth_title">DIGITAL CODE LAB</string>
+    <string name="auth_subtitle">Sign in with Google to sync your quiz mastery, topic progress, and laboratory workspace across devices.</string>
+    <string name="auth_cta">Sign in with Google</string>
+    <string name="auth_checking_session">Restoring lab session…</string>
+    <string name="account_dialog_title">Lab Operator Account</string>
+    <string name="sign_out_label">Sign Out</string>
+    <string name="close_label">Close</string>
 </resources>

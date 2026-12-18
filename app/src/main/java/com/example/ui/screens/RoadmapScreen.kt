@@ -47,6 +47,7 @@ import com.example.data.LabScreen
 import com.example.data.RoadmapItem
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -285,14 +286,14 @@ fun RoadmapScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         step.keyConcepts.forEach { concept ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(4.dp))
-                                    .background(if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            LiquidWell(
+                                isDarkTheme = isDark,
+                                accentColor = NeonCyan,
+                                cornerRadius = 6
                             ) {
                                 Text(
                                     text = concept,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = NeonCyan
@@ -313,8 +314,10 @@ fun RoadmapScreen(
                                 containerColor = if (isDone) MaterialTheme.colorScheme.surfaceVariant else NeonCyan,
                                 contentColor = if (isDone) MaterialTheme.colorScheme.onSurface else Color.Black
                             ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("roadmap_open_${step.stepNumber}")
                         ) {
                             Text(
                                 "Open Simulator",
@@ -326,8 +329,10 @@ fun RoadmapScreen(
 
                         OutlinedButton(
                             onClick = { onMarkCompleted(step.id) },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("roadmap_complete_${step.stepNumber}")
                         ) {
                             Text(
                                 text = if (isDone) "Mark Incomplete" else "Mark Done",

@@ -9,15 +9,15 @@ import androidx.compose.ui.graphics.Color
 
 private val CyberDarkColorScheme = darkColorScheme(
     primary = NeonCyan,
-    onPrimary = Color(0xFF031B24),
-    primaryContainer = Color(0xFF003846),
+    onPrimary = Color(0xFF041C24),
+    primaryContainer = Color(0xFF0B3242),
     onPrimaryContainer = NeonCyan,
     secondary = NeonGreen,
-    onSecondary = Color(0xFF002210),
-    secondaryContainer = Color(0xFF063B1E),
+    onSecondary = Color(0xFF032116),
+    secondaryContainer = Color(0xFF0A3628),
     onSecondaryContainer = NeonGreen,
     tertiary = NeonPink,
-    onTertiary = Color.White,
+    onTertiary = Color(0xFF2B0718),
     background = CyberBgDark,
     onBackground = TextPrimaryDark,
     surface = CyberSurfaceDark,
@@ -25,18 +25,18 @@ private val CyberDarkColorScheme = darkColorScheme(
     surfaceVariant = CyberSurfaceVariantDark,
     onSurfaceVariant = TextSecondaryDark,
     outline = CyberCardBorderDark,
-    error = Color(0xFFFF5252)
+    error = Color(0xFFFB7185)
 )
 
 private val CyberLightColorScheme = lightColorScheme(
     primary = TechBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFD6E4FF),
-    onPrimaryContainer = Color(0xFF001B3E),
+    primaryContainer = Color(0xFFD8EEFC),
+    onPrimaryContainer = Color(0xFF082F49),
     secondary = TechCyan,
     onSecondary = Color.White,
-    secondaryContainer = Color(0xFFCCE8E4),
-    onSecondaryContainer = Color(0xFF00201D),
+    secondaryContainer = Color(0xFFCCFBF1),
+    onSecondaryContainer = Color(0xFF042F2E),
     tertiary = TechPurple,
     onTertiary = Color.White,
     background = CyberBgLight,
@@ -46,7 +46,7 @@ private val CyberLightColorScheme = lightColorScheme(
     surfaceVariant = CyberSurfaceVariantLight,
     onSurfaceVariant = TextSecondaryLight,
     outline = CyberCardBorderLight,
-    error = Color(0xFFBA1A1A)
+    error = Color(0xFFDC2626)
 )
 
 @Composable

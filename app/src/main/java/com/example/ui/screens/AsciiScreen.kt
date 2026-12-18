@@ -52,6 +52,7 @@ import com.example.data.AsciiEntry
 import com.example.data.CodeRepository
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -230,14 +231,13 @@ fun AsciiScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Educational Bit Inspection
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .padding(12.dp)
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonGreen,
+                        cornerRadius = 12
                     ) {
-                        Column {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "BIT BREAKDOWN (8-BIT BYTE)",
                                 fontSize = 11.sp,
@@ -263,10 +263,10 @@ fun AsciiScreen(
                                         Box(
                                             modifier = Modifier
                                                 .size(28.dp)
-                                                .clip(RoundedCornerShape(4.dp))
+                                                .clip(RoundedCornerShape(6.dp))
                                                 .background(
                                                     if (isBit1) NeonCyan.copy(alpha = 0.85f)
-                                                    else (if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
+                                                    else (if (isDark) Color(0x881E293B) else Color(0xCCE2E8F0))
                                                 ),
                                             contentAlignment = Alignment.Center
                                         ) {
@@ -325,10 +325,10 @@ fun AsciiScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    val cleanChars = uiState.asciiMultiText.toList()
-                    val decimals = cleanChars.map { it.code.coerceIn(0, 127) }
-                    val binaries = decimals.map { it.toString(2).padStart(8, '0') }
-                    val hexes = decimals.map { it.toString(16).uppercase().padStart(2, '0') }
+                    val cleanChars = remember(uiState.asciiMultiText) { uiState.asciiMultiText.toList() }
+                    val decimals = remember(cleanChars) { cleanChars.map { it.code.coerceIn(0, 127) } }
+                    val binaries = remember(decimals) { decimals.map { it.toString(2).padStart(8, '0') } }
+                    val hexes = remember(decimals) { decimals.map { it.toString(16).uppercase().padStart(2, '0') } }
 
                     Text(
                         text = "Stream Flow:",
@@ -402,36 +402,44 @@ fun AsciiScreen(
                         Tab(
                             selected = selectedFilterTab == 0,
                             onClick = { selectedFilterTab = 0 },
-                            text = { Text("All (128)", fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
+                            text = { Text("All (128)", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.testTag("ascii_filter_all")
                         )
                         Tab(
                             selected = selectedFilterTab == 1,
                             onClick = { selectedFilterTab = 1 },
-                            text = { Text("Printable", fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
+                            text = { Text("Printable", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.testTag("ascii_filter_printable")
                         )
                         Tab(
                             selected = selectedFilterTab == 2,
                             onClick = { selectedFilterTab = 2 },
-                            text = { Text("Control Codes", fontSize = 11.sp, fontFamily = FontFamily.Monospace) }
+                            text = { Text("Control Codes", fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.testTag("ascii_filter_control")
                         )
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     // Table Header
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0))
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonPurple,
+                        cornerRadius = 8
                     ) {
-                        Text("CHAR", modifier = Modifier.width(50.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        Text("DEC", modifier = Modifier.width(42.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        Text("HEX", modifier = Modifier.width(42.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        Text("BINARY", modifier = Modifier.width(80.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
-                        Text("INFO", modifier = Modifier.weight(1f), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("CHAR", modifier = Modifier.width(50.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("DEC", modifier = Modifier.width(42.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("HEX", modifier = Modifier.width(42.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("BINARY", modifier = Modifier.width(80.dp), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                            Text("INFO", modifier = Modifier.weight(1f), fontSize = 10.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace)
+                        }
                     }
                 }
             }
@@ -464,14 +472,12 @@ private fun PipelineStep(
         visible = isVisible,
         enter = fadeIn() + slideInVertically { it / 2 }
     ) {
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (isDark) Color(0xFF0B132B) else Color(0xFFF1F5F9))
-                .border(1.dp, color.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+        LiquidWell(
+            isDarkTheme = isDark,
+            accentColor = color,
+            cornerRadius = 10
         ) {
-            Column {
+            Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Text(
                     text = stage,
                     fontSize = 9.sp,
@@ -514,8 +520,9 @@ private fun FlowStreamRow(label: String, items: List<String>, color: Color, isDa
             items.forEach { v ->
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0))
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isDark) Color(0x880B1426) else Color(0xCCE2E8F0))
+                        .border(0.75.dp, color.copy(alpha = 0.28f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 3.dp)
                 ) {
                     Text(
@@ -537,7 +544,8 @@ private fun AsciiTableRowItem(item: AsciiEntry, isDark: Boolean, onClick: () -> 
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp)
+            .testTag("ascii_row_${item.decimal}"),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

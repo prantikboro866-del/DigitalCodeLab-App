@@ -82,11 +82,12 @@ object CodeRepository {
     }
 
     fun morseToText(morse: String): String {
-        val tokens = morse.trim().split(Regex("\\s+"))
-        return tokens.map { token ->
+        if (morse.isBlank()) return ""
+        val tokens = morse.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return tokens.joinToString("") { token ->
             if (token == "/") " "
             else reverseMorseMap[token]?.toString() ?: "?"
-        }.joinToString("")
+        }
     }
 
     // --- 8x8 MATRIX PRESETS ---

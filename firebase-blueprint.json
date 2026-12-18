@@ -1,0 +1,154 @@
+{
+  "entities": {
+    "UserLabProfile": {
+      "title": "UserLabProfile",
+      "description": "Authenticated user's Digital Code Lab profile and aggregated learning progress.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the profile owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name shown in the laboratory header and account dialog."
+        },
+        "photoUrl": {
+          "type": "string",
+          "description": "Optional Google profile photo URL (omitted when null)."
+        },
+        "totalQuizScore": {
+          "type": "integer",
+          "description": "Cumulative quiz points earned by the user."
+        },
+        "totalAnswered": {
+          "type": "integer",
+          "description": "Cumulative number of quiz questions answered."
+        },
+        "completedTopics": {
+          "type": "array",
+          "description": "Bounded list of completed roadmap step IDs (max 20)."
+        },
+        "playgroundText": {
+          "type": "string",
+          "description": "Optional last saved playground text snippet (max 32 characters)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the profile was first created. Clients must submit FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest profile update. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "totalQuizScore",
+        "totalAnswered",
+        "completedTopics",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TopicProgress": {
+      "title": "TopicProgress",
+      "description": "Per-topic quiz score and answered count for a specific user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Human-readable quiz module topic name (e.g., ASCII, Morse Code)."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Points earned in this topic."
+        },
+        "answered": {
+          "type": "integer",
+          "description": "Total questions answered in this topic."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this topic record was created. Clients must submit FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this topic record was last updated. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "topic",
+        "score",
+        "answered",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "QuizAttempt": {
+      "title": "QuizAttempt",
+      "description": "Immutable record of a completed quiz session for a user.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "topic": {
+          "type": "string",
+          "description": "Quiz module topic tested."
+        },
+        "score": {
+          "type": "integer",
+          "description": "Points scored in this quiz session."
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "description": "Number of questions completed in this quiz session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the quiz session finished. Clients must submit FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "topic",
+        "score",
+        "totalQuestions",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserLabProfile"
+      },
+      "description": "Stores each authenticated learner's Digital Code Lab profile and aggregate progress."
+    },
+    "/users/{userId}/topicProgress/{topicId}": {
+      "schema": {
+        "$ref": "#/entities/TopicProgress"
+      },
+      "description": "Stores per-module quiz scores keyed by sanitized topic ID under the owning user."
+    },
+    "/users/{userId}/quizAttempts/{attemptId}": {
+      "schema": {
+        "$ref": "#/entities/QuizAttempt"
+      },
+      "description": "Stores completed quiz session logs under the owning user."
+    }
+  }
+}

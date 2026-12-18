@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.CodeRepository
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -146,7 +147,10 @@ fun MorseScreen(
                         )
 
                         // Sound Toggle Button
-                        IconButton(onClick = onToggleSound) {
+                        IconButton(
+                            onClick = onToggleSound,
+                            modifier = Modifier.testTag("morse_sound_toggle")
+                        ) {
                             Icon(
                                 imageVector = if (soundOn) Icons.Default.VolumeUp else Icons.Default.VolumeOff,
                                 contentDescription = "Toggle sound",
@@ -188,29 +192,33 @@ fun MorseScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Pulse wave indicator bar
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(28.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonAmber,
+                        cornerRadius = 10
                     ) {
-                        Text(
-                            text = if (isPlaying) "SIGNAL: TRANSMITTING [ $signalType ]" else "SIGNAL: STANDBY",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (isPlaying) NeonAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = if (soundOn) "AUDIO: 750Hz ON" else "AUDIO: MUTED",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = if (soundOn) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = if (isPlaying) "SIGNAL: TRANSMITTING [ $signalType ]" else "SIGNAL: STANDBY",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (isPlaying) NeonAmber else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (soundOn) "AUDIO: 750Hz ON" else "AUDIO: MUTED",
+                                fontSize = 10.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = if (soundOn) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
@@ -256,15 +264,13 @@ fun MorseScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     // Morse Output Box
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .border(1.dp, NeonCyan.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                            .padding(12.dp)
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonCyan,
+                        cornerRadius = 12
                     ) {
-                        Column {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "MORSE CODE STREAM:",
                                 fontSize = 10.sp,
@@ -349,14 +355,13 @@ fun MorseScreen(
                     Spacer(modifier = Modifier.height(10.dp))
 
                     // Paddle Display Screen
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .padding(12.dp)
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonGreen,
+                        cornerRadius = 12
                     ) {
-                        Column {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "RAW MORSE BUFFER: ${uiState.morsePaddleInput.ifEmpty { "[EMPTY]" }}",
                                 fontSize = 11.sp,
@@ -410,16 +415,20 @@ fun MorseScreen(
                     ) {
                         OutlinedButton(
                             onClick = { onAddMorseSymbol(" ") },
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("morse_space_button")
                         ) {
                             Text("Space (Letter)", fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         }
 
                         OutlinedButton(
                             onClick = onClearPaddle,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("morse_clear_button")
                         ) {
                             Icon(Icons.Default.Backspace, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -455,13 +464,15 @@ fun MorseScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         CodeRepository.morseMap.entries.take(26).forEach { (char, morse) ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            LiquidWell(
+                                isDarkTheme = isDark,
+                                accentColor = NeonPurple,
+                                cornerRadius = 8
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
                                         text = "$char",
                                         fontWeight = FontWeight.Bold,

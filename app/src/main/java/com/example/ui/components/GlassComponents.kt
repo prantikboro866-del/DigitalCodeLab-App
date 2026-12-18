@@ -1,34 +1,24 @@
 package com.example.ui.components
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,110 +33,141 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonGreen
 
+/**
+ * Liquid Glass primary card surface with translucent fill, directional refraction rim,
+ * top-edge specular sheen, and soft ambient accent tint.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     accentColor: Color = NeonCyan,
     isDarkTheme: Boolean = true,
-    shapeRadius: Int = 16,
-    enableBreathing: Boolean = true,
+    shapeRadius: Int = 22,
+    enableBreathing: Boolean = false,
     pulseDurationMillis: Int = 3200,
     onClick: (() -> Unit)? = null,
     testTag: String = "glass_card",
     content: @Composable () -> Unit
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "glassCardBreathing")
-    val pulseFraction by if (enableBreathing) {
-        infiniteTransition.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = pulseDurationMillis, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "pulseFraction"
+    val containerColor = if (isDarkTheme) {
+        Color(0x8E0D172B)
+    } else {
+        Color(0xC2FFFFFF)
+    }
+    val borderBrush = if (isDarkTheme) {
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.36f),
+                accentColor.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.12f),
+                Color.White.copy(alpha = 0.05f)
+            )
         )
     } else {
-        remember { mutableFloatStateOf(0f) }
+        Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = 0.98f),
+                accentColor.copy(alpha = 0.26f),
+                Color(0xFFCBD5E1).copy(alpha = 0.45f)
+            )
+        )
     }
+    val topSheen = if (isDarkTheme) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.72f)
+    val bottomBounce = accentColor.copy(alpha = if (isDarkTheme) 0.06f else 0.05f)
+    val specularLineColor = if (isDarkTheme) Color.White.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.92f)
 
-    // Subtle breathing dynamics
-    val bgAlpha = if (isDarkTheme) (0.68f - 0.05f * pulseFraction) else (0.86f - 0.03f * pulseFraction)
-    val bgColor = if (isDarkTheme) Color(0xFF0F172A).copy(alpha = bgAlpha) else Color.White.copy(alpha = bgAlpha)
-
-    // Breathing border gradient: oscillates softly in luminosity and edge shimmer
-    val borderAlphaStart = (if (isDarkTheme) 0.22f else 0.32f) + (0.35f * pulseFraction)
-    val borderAlphaMid = (if (isDarkTheme) 0.10f else 0.16f) + (0.20f * pulseFraction)
-    val borderAlphaEnd = (if (isDarkTheme) 0.28f else 0.38f) + (0.32f * pulseFraction)
-
-    val borderBrush = Brush.linearGradient(
-        colors = listOf(
-            accentColor.copy(alpha = borderAlphaStart),
-            accentColor.copy(alpha = borderAlphaMid),
-            accentColor.copy(alpha = borderAlphaEnd)
-        ),
-        start = Offset.Zero,
-        end = Offset.Infinite
-    )
-
-    val borderWidth = if (enableBreathing) {
-        (1.0f + 0.35f * pulseFraction).dp
-    } else {
-        1.dp
-    }
-
-    val elevation = if (enableBreathing) {
-        ((if (isDarkTheme) 2f else 3f) + 2.5f * pulseFraction).dp
-    } else {
-        if (isDarkTheme) 2.dp else 4.dp
-    }
-
-    val ambientGlowAlpha = (if (isDarkTheme) 0.035f else 0.015f) + (0.055f * pulseFraction)
-    val secondaryGlowAlpha = (if (isDarkTheme) 0.015f else 0.008f) + (0.035f * pulseFraction)
-
-    Card(
+    val shape = RoundedCornerShape(shapeRadius.dp)
+    Surface(
         modifier = modifier
             .testTag(testTag)
+            .clip(shape)
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-            )
-            .drawBehind {
-                if (enableBreathing) {
-                    val maxDim = size.maxDimension
-                    // Top-left primary ambient flare pulsing with breathing rhythm
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = ambientGlowAlpha),
-                                accentColor.copy(alpha = ambientGlowAlpha * 0.35f),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.12f, size.height * 0.15f),
-                            radius = maxDim * 0.85f
-                        )
+            ),
+        shape = shape,
+        color = containerColor,
+        border = BorderStroke(1.dp, borderBrush),
+        tonalElevation = 0.dp,
+        shadowElevation = if (isDarkTheme) 0.dp else 3.dp
+    ) {
+        Box(
+            modifier = Modifier.drawBehind {
+                // Soft vertical frosted glass refraction wash
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(topSheen, Color.Transparent, bottomBounce),
+                        startY = 0f,
+                        endY = size.height
                     )
-                    // Bottom-right subtle counter flare
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accentColor.copy(alpha = secondaryGlowAlpha),
-                                Color.Transparent
-                            ),
-                            center = Offset(size.width * 0.88f, size.height * 0.85f),
-                            radius = maxDim * 0.55f
-                        )
+                )
+                // Top-left liquid specular highlight
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(topSheen, Color.Transparent),
+                        center = Offset(size.width * 0.14f, 0f),
+                        radius = size.width * 0.60f
+                    ),
+                    center = Offset(size.width * 0.14f, 0f),
+                    radius = size.width * 0.60f
+                )
+                // Subtle top inner glass meniscus rim
+                val inset = shapeRadius.dp.toPx() * 0.55f
+                if (size.width > inset * 2f) {
+                    drawLine(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, specularLineColor, Color.Transparent),
+                            startX = inset,
+                            endX = size.width - inset
+                        ),
+                        start = Offset(inset, 1.dp.toPx()),
+                        end = Offset(size.width - inset, 1.dp.toPx()),
+                        strokeWidth = 0.8.dp.toPx()
                     )
                 }
-            },
-        shape = RoundedCornerShape(shapeRadius.dp),
-        colors = CardDefaults.cardColors(containerColor = bgColor),
-        border = BorderStroke(borderWidth, borderBrush),
-        elevation = CardDefaults.cardElevation(defaultElevation = elevation)
-    ) {
-        content()
+            }
+        ) {
+            content()
+        }
     }
+}
+
+/**
+ * Frosted inset Liquid Glass well for telemetry strips, numeric readouts, and code snippets.
+ */
+@Composable
+fun LiquidWell(
+    modifier: Modifier = Modifier,
+    isDarkTheme: Boolean = true,
+    accentColor: Color = NeonCyan,
+    cornerRadius: Int = 12,
+    contentAlignment: Alignment = Alignment.TopStart,
+    content: @Composable BoxScope.() -> Unit
+) {
+    val bgBrush = if (isDarkTheme) {
+        Brush.verticalGradient(
+            listOf(Color(0x9A060D1B), Color(0x7A0C1629))
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(Color(0xB8F8FAFC), Color(0x94E2E8F0))
+        )
+    }
+    val rimColor = if (isDarkTheme) {
+        accentColor.copy(alpha = 0.24f)
+    } else {
+        Color.White.copy(alpha = 0.85f)
+    }
+    val shape = RoundedCornerShape(cornerRadius.dp)
+
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(bgBrush)
+            .border(0.9.dp, rimColor, shape),
+        contentAlignment = contentAlignment,
+        content = content
+    )
 }
 
 @Composable
@@ -158,12 +179,12 @@ fun CyberBadge(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = color.copy(alpha = 0.15f),
-        border = BorderStroke(1.dp, color.copy(alpha = 0.4f))
+        shape = RoundedCornerShape(50),
+        color = color.copy(alpha = 0.13f),
+        border = BorderStroke(0.85.dp, color.copy(alpha = 0.34f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (icon != null) {
@@ -178,8 +199,8 @@ fun CyberBadge(
             Text(
                 text = text,
                 color = color,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
                 fontFamily = FontFamily.Monospace
             )
         }
@@ -196,50 +217,50 @@ fun BitSwitch(
     testTag: String = "bit_switch_$weight"
 ) {
     val isOn = bitValue == 1
-    val activeColor = if (isOn) NeonCyan else (if (isDarkTheme) Color(0xFF334155) else Color(0xFFCBD5E1))
-    val textColor by animateColorAsState(
-        targetValue = if (isOn) Color.Black else (if (isDarkTheme) Color.White else Color.Black),
-        animationSpec = tween(150),
-        label = "bitText"
-    )
+    val boxBg = when {
+        isOn -> Brush.verticalGradient(listOf(NeonCyan.copy(alpha = 0.95f), NeonCyan.copy(alpha = 0.72f)))
+        isDarkTheme -> Brush.verticalGradient(listOf(Color(0x9E1E293B), Color(0x7A0F172A)))
+        else -> Brush.verticalGradient(listOf(Color(0xF5FFFFFF), Color(0xD8E2E8F0)))
+    }
+    val borderColor = when {
+        isOn -> Color.White.copy(alpha = 0.75f)
+        isDarkTheme -> Color.White.copy(alpha = 0.18f)
+        else -> Color(0xFFCBD5E1)
+    }
+    val textColor = when {
+        isOn -> Color(0xFF041C24)
+        isDarkTheme -> Color(0xFFE2E8F0)
+        else -> Color(0xFF0F172A)
+    }
 
     Column(
         modifier = modifier.padding(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Bit weight label
         Text(
             text = weight.toString(),
             fontSize = 10.sp,
             fontFamily = FontFamily.Monospace,
-            color = if (isOn) NeonCyan else (if (isDarkTheme) Color(0xFF94A3B8) else Color(0xFF64748B)),
+            color = if (isOn) NeonCyan else MaterialTheme.colorScheme.onSurfaceVariant,
             fontWeight = if (isOn) FontWeight.Bold else FontWeight.Normal
         )
 
-        // Bit toggle button
         Box(
             modifier = Modifier
                 .padding(top = 4.dp)
+                .minimumInteractiveComponentSize()
                 .size(width = 38.dp, height = 48.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(
-                    if (isOn) {
-                        Brush.verticalGradient(listOf(NeonCyan, Color(0xFF00B4D8)))
-                    } else {
-                        Brush.verticalGradient(
-                            if (isDarkTheme) listOf(Color(0xFF1E293B), Color(0xFF0F172A))
-                            else listOf(Color(0xFFF1F5F9), Color(0xFFE2E8F0))
-                        )
-                    }
-                )
+                .clip(RoundedCornerShape(12.dp))
+                .background(boxBg)
+                .border(1.dp, borderColor, RoundedCornerShape(12.dp))
                 .clickable(onClick = onToggle)
                 .testTag(testTag),
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = bitValue.toString(),
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
                 fontFamily = FontFamily.Monospace,
                 color = textColor
             )

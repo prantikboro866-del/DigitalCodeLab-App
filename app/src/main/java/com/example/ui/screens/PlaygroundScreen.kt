@@ -55,6 +55,7 @@ import com.example.data.CodeRepository
 import com.example.ui.components.BitSwitch
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -81,14 +82,22 @@ fun PlaygroundScreen(
     val pg = uiState.playground
     val firstChar = if (pg.textInput.isNotEmpty()) pg.textInput[0] else 'A'
     val decVal = (pg.decimalInput.toIntOrNull() ?: 0).coerceIn(0, 255)
-    val asciiEntry = CodeRepository.charToAscii(if (decVal in 0..127) decVal.toChar() else firstChar)
-    val bcdDigits = CodeRepository.decimalToBcd(decVal.toString())
-    val morseRep = CodeRepository.textToMorse(pg.textInput.ifEmpty { firstChar.toString() })
+    val asciiEntry = androidx.compose.runtime.remember(decVal, firstChar) {
+        CodeRepository.charToAscii(if (decVal in 0..127) decVal.toChar() else firstChar)
+    }
+    val bcdDigits = androidx.compose.runtime.remember(decVal) {
+        CodeRepository.decimalToBcd(decVal.toString())
+    }
+    val morseRep = androidx.compose.runtime.remember(pg.textInput, firstChar) {
+        CodeRepository.textToMorse(pg.textInput.ifEmpty { firstChar.toString() })
+    }
 
     // Find glyph matching character
-    val glyphPreset = CodeRepository.matrixPresets.find {
-        it.name.endsWith("$firstChar", ignoreCase = true)
-    } ?: CodeRepository.matrixPresets[0]
+    val glyphPreset = androidx.compose.runtime.remember(firstChar) {
+        CodeRepository.matrixPresets.find {
+            it.name.endsWith("$firstChar", ignoreCase = true)
+        } ?: CodeRepository.matrixPresets[0]
+    }
 
     // Digital logic evaluation
     val inA = pg.logicGateA
@@ -293,6 +302,7 @@ private fun LeftInputPanel(
                             selected = isSelected,
                             onClick = { onInputModeChange(mode) },
                             label = { Text(mode, fontSize = 11.sp, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.testTag("playground_mode_$mode"),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NeonCyan.copy(alpha = 0.25f),
                                 selectedLabelColor = NeonCyan
@@ -398,17 +408,56 @@ private fun LeftInputPanel(
                 )
                 Spacer(modifier = Modifier.height(6.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    pg.activeBitSwitches.forEachIndexed { i, b ->
-                        BitSwitch(
-                            bitValue = b,
-                            weight = bitWeights[i],
-                            isDarkTheme = isDark,
-                            onToggle = { onToggleBit(i) }
-                        )
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 460.dp) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            pg.activeBitSwitches.forEachIndexed { i, b ->
+                                BitSwitch(
+                                    bitValue = b,
+                                    weight = bitWeights[i],
+                                    isDarkTheme = isDark,
+                                    onToggle = { onToggleBit(i) },
+                                    testTag = "playground_bit_$i"
+                                )
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                for (i in 0..3) {
+                                    BitSwitch(
+                                        bitValue = pg.activeBitSwitches[i],
+                                        weight = bitWeights[i],
+                                        isDarkTheme = isDark,
+                                        onToggle = { onToggleBit(i) },
+                                        testTag = "playground_bit_$i"
+                                    )
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly
+                            ) {
+                                for (i in 4..7) {
+                                    BitSwitch(
+                                        bitValue = pg.activeBitSwitches[i],
+                                        weight = bitWeights[i],
+                                        isDarkTheme = isDark,
+                                        onToggle = { onToggleBit(i) },
+                                        testTag = "playground_bit_$i"
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -443,6 +492,7 @@ private fun LeftInputPanel(
                             selected = isSelected,
                             onClick = { onSelectLogicGate(gate) },
                             label = { Text(gate, fontSize = 10.sp, fontFamily = FontFamily.Monospace) },
+                            modifier = Modifier.testTag("playground_gate_$gate"),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = NeonPurple.copy(alpha = 0.25f),
                                 selectedLabelColor = NeonPurple
@@ -460,7 +510,9 @@ private fun LeftInputPanel(
                 ) {
                     OutlinedButton(
                         onClick = onToggleLogicA,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("playground_logic_a"),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (pg.logicGateA) NeonGreen.copy(alpha = 0.2f) else Color.Transparent
                         )
@@ -475,7 +527,9 @@ private fun LeftInputPanel(
 
                     OutlinedButton(
                         onClick = onToggleLogicB,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("playground_logic_b"),
                         colors = ButtonDefaults.outlinedButtonColors(
                             containerColor = if (pg.logicGateB) NeonGreen.copy(alpha = 0.2f) else Color.Transparent
                         )
@@ -545,20 +599,18 @@ private fun RightVisualizationPanel(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 // Digital Logic Gate Output Box
-                Box(
+                LiquidWell(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                        .border(
-                            1.dp,
-                            if (logicOut) NeonGreen else Color(0x33888888),
-                            RoundedCornerShape(8.dp)
-                        )
-                        .padding(12.dp)
+                        .testTag("playground_logic_output"),
+                    isDarkTheme = isDark,
+                    accentColor = if (logicOut) NeonGreen else NeonPink,
+                    cornerRadius = 12
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(12.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -622,29 +674,27 @@ private fun RightVisualizationPanel(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // Mini matrix LED array
-                    Box(
+                    // Mini matrix LED array rendered in a single Canvas
+                    val offLedColor = if (isDark) Color(0xFF1E293B) else Color(0xFFCBD5E1)
+                    androidx.compose.foundation.Canvas(
                         modifier = Modifier
+                            .size(116.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (isDark) Color(0xFF030712) else Color(0xFFE2E8F0))
-                            .padding(8.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            for (r in 0 until 8) {
-                                val rowVal = glyphPreset.rows.getOrElse(r) { 0 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    for (c in 0 until 8) {
-                                        val isLit = ((rowVal shr (7 - c)) and 1) == 1
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (isLit) NeonPink else (if (isDark) Color(0xFF1E293B) else Color(0xFFCBD5E1))
-                                                )
-                                        )
-                                    }
-                                }
+                        val pad = 8.dp.toPx()
+                        val step = (size.width - pad * 2f) / 8f
+                        val rPx = step * 0.36f
+                        for (r in 0 until 8) {
+                            val rowVal = glyphPreset.rows.getOrElse(r) { 0 }
+                            val cy = pad + r * step + step * 0.5f
+                            for (c in 0 until 8) {
+                                val isLit = ((rowVal shr (7 - c)) and 1) == 1
+                                drawCircle(
+                                    color = if (isLit) NeonPink else offLedColor,
+                                    radius = rPx,
+                                    center = androidx.compose.ui.geometry.Offset(pad + c * step + step * 0.5f, cy)
+                                )
                             }
                         }
                     }
@@ -675,14 +725,12 @@ private fun RightVisualizationPanel(
 
 @Composable
 private fun SpecBlock(domain: String, data: String, color: Color, isDark: Boolean) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0))
-            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+    LiquidWell(
+        isDarkTheme = isDark,
+        accentColor = color,
+        cornerRadius = 10
     ) {
-        Column {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 text = domain,
                 fontSize = 9.sp,

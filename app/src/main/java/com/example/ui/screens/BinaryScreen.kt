@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.sp
 import com.example.ui.components.BitSwitch
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -143,6 +145,7 @@ fun BinaryScreen(
                             Switch(
                                 checked = uiState.binarySignedMode,
                                 onCheckedChange = { onToggleSigned() },
+                                modifier = Modifier.testTag("binary_signed_switch"),
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = NeonCyan,
                                     checkedTrackColor = NeonCyan.copy(alpha = 0.5f)
@@ -153,35 +156,75 @@ fun BinaryScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // The 8 interactive bit switches
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        bits.forEachIndexed { idx, bitVal ->
-                            val weight = if (idx == 0 && uiState.binarySignedMode) -128 else bitWeights[idx]
-                            BitSwitch(
-                                bitValue = bitVal,
-                                weight = weight,
-                                isDarkTheme = isDark,
-                                onToggle = { onToggleBit(idx) },
-                                testTag = "bit_toggle_$idx"
-                            )
+                    // The 8 interactive bit switches (2 balanced nibbles on mobile, 1 row on wide screens)
+                    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                        if (maxWidth >= 460.dp) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                bits.forEachIndexed { idx, bitVal ->
+                                    val weight = if (idx == 0 && uiState.binarySignedMode) -128 else bitWeights[idx]
+                                    BitSwitch(
+                                        bitValue = bitVal,
+                                        weight = weight,
+                                        isDarkTheme = isDark,
+                                        onToggle = { onToggleBit(idx) },
+                                        testTag = "bit_toggle_$idx"
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    for (idx in 0..3) {
+                                        val weight = if (idx == 0 && uiState.binarySignedMode) -128 else bitWeights[idx]
+                                        BitSwitch(
+                                            bitValue = bits[idx],
+                                            weight = weight,
+                                            isDarkTheme = isDark,
+                                            onToggle = { onToggleBit(idx) },
+                                            testTag = "bit_toggle_$idx"
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    for (idx in 4..7) {
+                                        BitSwitch(
+                                            bitValue = bits[idx],
+                                            weight = bitWeights[idx],
+                                            isDarkTheme = isDark,
+                                            onToggle = { onToggleBit(idx) },
+                                            testTag = "bit_toggle_$idx"
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Mathematical Summation Formula Display
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .padding(12.dp)
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonGreen,
+                        cornerRadius = 12
                     ) {
-                        Column {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "MATHEMATICAL SUMMATION:",
                                 fontSize = 10.sp,
@@ -331,10 +374,11 @@ fun BinaryScreen(
                             Button(
                                 onClick = { onSetDecimal(v) },
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0),
+                                    containerColor = if (isDark) Color(0x991E293B) else Color(0xCCE2E8F0),
                                     contentColor = MaterialTheme.colorScheme.onSurface
                                 ),
-                                shape = RoundedCornerShape(6.dp)
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.testTag("binary_preset_$v")
                             ) {
                                 Text("$v", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                             }
@@ -352,14 +396,12 @@ fun BinaryScreen(
 
 @Composable
 private fun BaseDisplayItem(label: String, value: String, color: Color, isDark: Boolean) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(if (isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0))
-            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+    LiquidWell(
+        isDarkTheme = isDark,
+        accentColor = color,
+        cornerRadius = 10
     ) {
-        Column {
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
             Text(
                 text = label,
                 fontSize = 9.sp,

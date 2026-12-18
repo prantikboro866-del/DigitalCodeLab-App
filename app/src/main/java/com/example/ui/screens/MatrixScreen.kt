@@ -1,9 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -14,9 +12,9 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,10 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -37,7 +32,6 @@ import androidx.compose.material.icons.filled.Flip
 import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -49,13 +43,17 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -67,6 +65,7 @@ import com.example.data.CodeRepository
 import com.example.data.MatrixPreset
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -95,41 +94,46 @@ fun MatrixScreen(
     val grid = uiState.matrixGrid
     val scanMode = uiState.matrixScanMode
     val activeScanRow = uiState.matrixScanRow
-    val binaryMode = uiState.matrixBinaryMode
     val selectedRow = uiState.selectedMatrixRow.coerceIn(0, (matrixSize - 1).coerceAtLeast(0))
 
-    // Track touch drag painting mode (drawing or erasing)
     var dragDrawValue by remember { mutableStateOf(true) }
+    var lastDragRow by remember { mutableIntStateOf(-1) }
+    var lastDragCol by remember { mutableIntStateOf(-1) }
 
-    // Precalculate row integer, binary, and hex representation
-    val rowInts = grid.map { row ->
-        row.fold(0) { acc, bit -> (acc shl 1) or (if (bit) 1 else 0) }
+    val latestGrid by rememberUpdatedState(grid)
+    val latestOnToggleCell by rememberUpdatedState(onToggleCell)
+    val latestOnSetCell by rememberUpdatedState(onSetCell)
+    val latestOnSelectRow by rememberUpdatedState(onSelectRow)
+
+    val rowInts = remember(grid, matrixSize) {
+        grid.map { row ->
+            row.fold(0) { acc, bit -> (acc shl 1) or (if (bit) 1 else 0) }
+        }
     }
-    val binaryPadLength = matrixSize
-    val rowBinaries = rowInts.map { it.toString(2).padStart(binaryPadLength, '0') }
+    val rowBinaries = remember(rowInts, matrixSize) {
+        rowInts.map { it.toString(2).padStart(matrixSize, '0') }
+    }
     val hexPadLength = if (matrixSize == 16) 4 else 2
-    val rowHexes = rowInts.map { "0x" + it.toString(16).uppercase().padStart(hexPadLength, '0') }
+    val rowHexes = remember(rowInts, hexPadLength) {
+        rowInts.map { "0x" + it.toString(16).uppercase().padStart(hexPadLength, '0') }
+    }
 
-    // Active inspected row is scan row during multiplex scanning, otherwise user-selected row
     val inspectedRowIndex = if (scanMode) activeScanRow else selectedRow
-    val inspectedBinary = rowBinaries.getOrElse(inspectedRowIndex) { "".padStart(binaryPadLength, '0') }
+    val inspectedBinary = rowBinaries.getOrElse(inspectedRowIndex) { "".padStart(matrixSize, '0') }
     val inspectedHex = rowHexes.getOrElse(inspectedRowIndex) { "0x00" }
     val inspectedInt = rowInts.getOrElse(inspectedRowIndex) { 0 }
 
-    // Filter presets matching current matrix size
     val presets = remember(matrixSize) {
         CodeRepository.getMatrixPresets(matrixSize)
     }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // --- SCREEN HEADER & RESOLUTION BADGE ---
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
+        // --- HEADER ---
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -137,125 +141,87 @@ fun MatrixScreen(
             ) {
                 Column {
                     Text(
-                        text = if (matrixSize == 16) "16×16 MATRIX LAB" else "8×8 MATRIX LAB",
-                        fontSize = 20.sp,
+                        text = if (matrixSize == 16) "16×16 LED MATRIX" else "8×8 LED MATRIX",
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         color = if (isDark) NeonPink else MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "Mobile responsive LED matrix & multiplexing",
+                        text = "Tap or drag to draw pixels",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 CyberBadge(
-                    text = "${matrixSize * matrixSize} PIXELS",
+                    text = "${matrixSize * matrixSize} LEDS",
                     color = NeonPink,
                     icon = Icons.Default.GridOn
                 )
             }
         }
 
-        // --- RESOLUTION SELECTOR (16x16 vs 8x8) ---
-        item {
+        // --- RESOLUTION & PRESETS ---
+        item(key = "config") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 accentColor = NeonPurple,
                 isDarkTheme = isDark,
                 testTag = "matrix_size_selector_card"
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "MATRIX DISPLAY RESOLUTION",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = NeonPurple
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // 16x16 High-Density option
                         FilterChip(
                             selected = matrixSize == 16,
                             onClick = { onSelectSize(16) },
                             label = {
                                 Text(
-                                    "16 × 16 High-Density (256 LEDs)",
+                                    "16×16 Grid",
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = if (matrixSize == 16) FontWeight.Bold else FontWeight.Normal
                                 )
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("matrix_size_16"),
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NeonPink.copy(alpha = 0.25f),
+                                selectedContainerColor = NeonPink.copy(alpha = 0.2f),
                                 selectedLabelColor = if (isDark) NeonPink else MaterialTheme.colorScheme.primary
                             )
                         )
-
-                        // 8x8 Standard option
                         FilterChip(
                             selected = matrixSize == 8,
                             onClick = { onSelectSize(8) },
                             label = {
                                 Text(
-                                    "8 × 8 Standard (64 LEDs)",
+                                    "8×8 Grid",
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = if (matrixSize == 8) FontWeight.Bold else FontWeight.Normal
                                 )
                             },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("matrix_size_8"),
                             colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = NeonCyan.copy(alpha = 0.25f),
+                                selectedContainerColor = NeonCyan.copy(alpha = 0.2f),
                                 selectedLabelColor = if (isDark) NeonCyan else MaterialTheme.colorScheme.primary
                             )
                         )
                     }
-                }
-            }
-        }
-
-        // --- PRESET PATTERNS & GLYPHS BAR ---
-        item {
-            GlassCard(
-                modifier = Modifier.fillMaxWidth(),
-                accentColor = NeonCyan,
-                isDarkTheme = isDark,
-                testTag = "matrix_presets_card"
-            ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "PRESET PATTERNS (${matrixSize}×$matrixSize)",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
-                            color = NeonCyan
-                        )
-                        Text(
-                            text = "${presets.size} Available",
-                            fontSize = 10.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
 
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        presets.forEach { preset ->
+                        presets.forEachIndexed { idx, preset ->
                             FilterChip(
                                 selected = false,
                                 onClick = { onPresetSelect(preset) },
@@ -266,8 +232,9 @@ fun MatrixScreen(
                                         fontFamily = FontFamily.Monospace
                                     )
                                 },
+                                modifier = Modifier.testTag("matrix_preset_$idx"),
                                 colors = FilterChipDefaults.filterChipColors(
-                                    containerColor = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
+                                    containerColor = if (isDark) Color(0x88162032) else Color(0xCCF1F5F9)
                                 )
                             )
                         }
@@ -276,8 +243,8 @@ fun MatrixScreen(
             }
         }
 
-        // --- INTERACTIVE LED MATRIX DISPLAY (MOBILE RESPONSIVE CANVAS) ---
-        item {
+        // --- SINGLE-CANVAS HIGH-FPS LED MATRIX ---
+        item(key = "canvas") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 accentColor = if (scanMode) NeonGreen else NeonPink,
@@ -288,27 +255,23 @@ fun MatrixScreen(
                     modifier = Modifier.padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Top Status & Multiplex Controls
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = if (scanMode) "SCANNING ROW $activeScanRow" else "INTERACTIVE LED GRID",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (scanMode) NeonGreen else NeonPink
-                            )
-                        }
-
-                        // Scan Toggle
+                        Text(
+                            text = if (scanMode) "SCAN ROW $activeScanRow" else "LED CANVAS",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (scanMode) NeonGreen else NeonPink
+                        )
                         FilledTonalButton(
                             onClick = onToggleScanMode,
+                            modifier = Modifier.testTag("matrix_scan_toggle"),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (scanMode) NeonGreen.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surfaceVariant
+                                containerColor = if (scanMode) NeonGreen.copy(alpha = 0.25f) else MaterialTheme.colorScheme.surfaceVariant
                             )
                         ) {
                             Icon(
@@ -319,7 +282,7 @@ fun MatrixScreen(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                if (scanMode) "Stop Scan" else "Scan Mode",
+                                text = if (scanMode) "Stop" else "Scan",
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace
                             )
@@ -328,121 +291,111 @@ fun MatrixScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Responsive Matrix Canvas that perfectly fits mobile & tablet screens
                     BoxWithConstraints(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center
                     ) {
-                        val availableWidth = maxWidth
-                        // Leave safety margin for card padding
-                        val contentWidth = availableWidth - 16.dp
+                        val maxBoardDp = (maxWidth - 16.dp).coerceIn(200.dp, 360.dp)
+                        val offColor = if (isDark) Color(0xFF1E293B) else Color(0xFFCBD5E1)
+                        val boardBg = if (isDark) Color(0xFF050912) else Color(0xFFE2E8F0)
+                        val scanRowBg = NeonGreen.copy(alpha = 0.16f)
+                        val selectedRowBg = NeonPink.copy(alpha = 0.10f)
 
-                        // Adaptive sizing & spacing based on 16x16 vs 8x8
-                        val cellSpacing = if (matrixSize == 16) 1.5.dp else 4.dp
-                        val totalSpacing = cellSpacing * (matrixSize - 1)
-                        val computedCellSize = ((contentWidth - totalSpacing) / matrixSize)
-                            .coerceIn(
-                                if (matrixSize == 16) 14.dp else 24.dp,
-                                if (matrixSize == 16) 22.dp else 38.dp
-                            )
-
-                        val cellStepPx = remember(computedCellSize, cellSpacing) {
-                            computedCellSize + cellSpacing
-                        }
-
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(cellSpacing),
-                            horizontalAlignment = Alignment.CenterHorizontally,
+                        Canvas(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (isDark) Color(0xFF030712) else Color(0xFFE2E8F0))
-                                .padding(6.dp)
+                                .size(maxBoardDp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(boardBg)
                                 .pointerInput(matrixSize) {
+                                    val cellSpan = size.width.toFloat() / matrixSize
+                                    detectTapGestures { offset ->
+                                        val col = (offset.x / cellSpan).toInt().coerceIn(0, matrixSize - 1)
+                                        val row = (offset.y / cellSpan).toInt().coerceIn(0, matrixSize - 1)
+                                        latestOnToggleCell(row, col)
+                                        latestOnSelectRow?.invoke(row)
+                                    }
+                                }
+                                .pointerInput(matrixSize) {
+                                    val cellSpan = size.width.toFloat() / matrixSize
                                     detectDragGestures(
                                         onDragStart = { offset ->
-                                            val stepPx = cellStepPx.toPx()
-                                            val col = (offset.x / stepPx).toInt().coerceIn(0, matrixSize - 1)
-                                            val row = (offset.y / stepPx).toInt().coerceIn(0, matrixSize - 1)
-                                            val currentValue = grid.getOrNull(row)?.getOrNull(col) ?: false
+                                            val col = (offset.x / cellSpan).toInt().coerceIn(0, matrixSize - 1)
+                                            val row = (offset.y / cellSpan).toInt().coerceIn(0, matrixSize - 1)
+                                            val currentValue = latestGrid.getOrNull(row)?.getOrNull(col) ?: false
                                             dragDrawValue = !currentValue
-                                            onSetCell?.invoke(row, col, dragDrawValue) ?: onToggleCell(row, col)
-                                            onSelectRow?.invoke(row)
+                                            lastDragRow = row
+                                            lastDragCol = col
+                                            latestOnSetCell?.invoke(row, col, dragDrawValue)
+                                                ?: latestOnToggleCell(row, col)
+                                            latestOnSelectRow?.invoke(row)
+                                        },
+                                        onDragEnd = {
+                                            lastDragRow = -1
+                                            lastDragCol = -1
+                                        },
+                                        onDragCancel = {
+                                            lastDragRow = -1
+                                            lastDragCol = -1
                                         },
                                         onDrag = { change, _ ->
                                             change.consume()
-                                            val stepPx = cellStepPx.toPx()
-                                            val col = (change.position.x / stepPx).toInt()
-                                            val row = (change.position.y / stepPx).toInt()
+                                            val col = (change.position.x / cellSpan).toInt()
+                                            val row = (change.position.y / cellSpan).toInt()
                                             if (row in 0 until matrixSize && col in 0 until matrixSize) {
-                                                onSetCell?.invoke(row, col, dragDrawValue)
-                                                onSelectRow?.invoke(row)
+                                                if (row != lastDragRow || col != lastDragCol) {
+                                                    lastDragRow = row
+                                                    lastDragCol = col
+                                                    latestOnSetCell?.invoke(row, col, dragDrawValue)
+                                                    latestOnSelectRow?.invoke(row)
+                                                }
                                             }
                                         }
                                     )
                                 }
+                                .testTag("matrix_led_canvas")
                         ) {
+                            val padPx = 6.dp.toPx()
+                            val innerSize = size.width - padPx * 2f
+                            val step = innerSize / matrixSize
+                            val radius = step * 0.37f
+
                             for (r in 0 until matrixSize) {
+                                val rowTop = padPx + r * step
                                 val isScanningThisRow = scanMode && activeScanRow == r
                                 val isSelectedRow = !scanMode && selectedRow == r
 
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(cellSpacing),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(
-                                            when {
-                                                isScanningThisRow -> NeonGreen.copy(alpha = 0.2f)
-                                                isSelectedRow -> NeonPink.copy(alpha = 0.12f)
-                                                else -> Color.Transparent
-                                            }
-                                        )
-                                        .clickable { onSelectRow?.invoke(r) }
-                                ) {
-                                    for (c in 0 until matrixSize) {
-                                        val isLit = grid.getOrNull(r)?.getOrNull(c) ?: false
-                                        val shouldGlow = if (scanMode) (isLit && isScanningThisRow) else isLit
+                                if (isScanningThisRow || isSelectedRow) {
+                                    drawRoundRect(
+                                        color = if (isScanningThisRow) scanRowBg else selectedRowBg,
+                                        topLeft = Offset(padPx, rowTop),
+                                        size = Size(innerSize, step),
+                                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                                    )
+                                }
 
-                                        val ledColor by animateColorAsState(
-                                            targetValue = when {
-                                                shouldGlow && isScanningThisRow -> NeonGreen
-                                                shouldGlow -> NeonPink
-                                                else -> if (isDark) Color(0xFF1E293B) else Color(0xFFCBD5E1)
-                                            },
-                                            animationSpec = tween(60),
-                                            label = "ledGlow"
-                                        )
+                                val rowList = grid.getOrNull(r)
+                                val cy = rowTop + step * 0.5f
+                                for (c in 0 until matrixSize) {
+                                    val isLit = rowList?.getOrNull(c) ?: false
+                                    val shouldGlow = if (scanMode) (isLit && isScanningThisRow) else isLit
+                                    val cx = padPx + c * step + step * 0.5f
 
-                                        Box(
-                                            modifier = Modifier
-                                                .size(computedCellSize)
-                                                .aspectRatio(1f)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    if (shouldGlow) {
-                                                        Brush.radialGradient(
-                                                            listOf(
-                                                                Color.White,
-                                                                ledColor,
-                                                                ledColor.copy(alpha = 0.85f)
-                                                            )
-                                                        )
-                                                    } else {
-                                                        Brush.radialGradient(
-                                                            listOf(ledColor, ledColor.copy(alpha = 0.5f))
-                                                        )
-                                                    }
-                                                )
-                                                .border(
-                                                    0.5.dp,
-                                                    if (shouldGlow) ledColor else Color(0x33888888),
-                                                    CircleShape
-                                                )
-                                                .clickable {
-                                                    onToggleCell(r, c)
-                                                    onSelectRow?.invoke(r)
-                                                }
-                                                .testTag("led_${r}_${c}")
+                                    val ledColor = when {
+                                        shouldGlow && isScanningThisRow -> NeonGreen
+                                        shouldGlow -> NeonPink
+                                        else -> offColor
+                                    }
+
+                                    drawCircle(
+                                        color = ledColor,
+                                        radius = radius,
+                                        center = Offset(cx, cy)
+                                    )
+                                    if (shouldGlow) {
+                                        drawCircle(
+                                            color = Color.White.copy(alpha = 0.65f),
+                                            radius = radius * 0.42f,
+                                            center = Offset(cx, cy)
                                         )
                                     }
                                 }
@@ -450,59 +403,40 @@ fun MatrixScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    // Gesture hint for mobile users
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            Icons.Default.TouchApp,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = "Tap or drag finger across grid to draw pixel art",
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    // Action buttons (Clear, Invert, Random)
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = onClear,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("matrix_clear_button")
                         ) {
                             Icon(Icons.Default.Clear, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Clear", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         }
-
                         OutlinedButton(
                             onClick = onInvert,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("matrix_invert_button")
                         ) {
                             Icon(Icons.Default.Flip, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Invert", fontSize = 11.sp, fontFamily = FontFamily.Monospace)
                         }
-
                         OutlinedButton(
                             onClick = onRandomize,
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("matrix_random_button")
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(4.dp))
@@ -513,22 +447,25 @@ fun MatrixScreen(
             }
         }
 
-        // --- SYNCHRONIZED RESPONSIVE ROW INSPECTOR (NO MOBILE OVERFLOW) ---
-        item {
+        // --- ROW INSPECTOR ---
+        item(key = "row_inspector") {
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 accentColor = if (scanMode) NeonGreen else NeonCyan,
                 isDarkTheme = isDark,
                 testTag = "matrix_row_inspector_card"
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "ROW INSPECTOR: ROW $inspectedRowIndex",
+                            text = "ROW $inspectedRowIndex · DEC $inspectedInt",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
@@ -540,60 +477,30 @@ fun MatrixScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Binary Bitstream with 4-bit nibble grouping for readability
-                    val formattedBinary = if (matrixSize == 16) {
-                        "${inspectedBinary.substring(0, 4)} ${inspectedBinary.substring(4, 8)} ${inspectedBinary.substring(8, 12)} ${inspectedBinary.substring(12, 16)}"
-                    } else {
-                        "${inspectedBinary.substring(0, 4)} ${inspectedBinary.substring(4, 8)}"
+                    val formattedBinary = remember(inspectedBinary, matrixSize) {
+                        if (matrixSize == 16 && inspectedBinary.length >= 16) {
+                            "${inspectedBinary.substring(0, 4)} ${inspectedBinary.substring(4, 8)} ${inspectedBinary.substring(8, 12)} ${inspectedBinary.substring(12, 16)}"
+                        } else if (inspectedBinary.length >= 8) {
+                            "${inspectedBinary.substring(0, 4)} ${inspectedBinary.substring(4, 8)}"
+                        } else inspectedBinary
                     }
 
-                    Surface(
+                    LiquidWell(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(8.dp),
-                        color = if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9)
+                        isDarkTheme = isDark,
+                        accentColor = if (scanMode) NeonGreen else NeonCyan,
+                        cornerRadius = 10
                     ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "BINARY BIT PATTERN",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Text(
-                                    text = "DEC: $inspectedInt",
-                                    fontSize = 10.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = NeonAmber,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = formattedBinary,
-                                fontSize = if (matrixSize == 16) 13.sp else 15.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                                color = if (scanMode) NeonGreen else NeonCyan
-                            )
-                        }
+                        Text(
+                            text = formattedBinary,
+                            modifier = Modifier.padding(10.dp),
+                            fontSize = if (matrixSize == 16) 13.sp else 15.sp,
+                            fontFamily = FontFamily.Monospace,
+                            fontWeight = FontWeight.Bold,
+                            color = if (scanMode) NeonGreen else NeonCyan
+                        )
                     }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    // Quick Row Selector Pills for mobile navigation
-                    Text(
-                        text = "QUICK ROW SELECTOR (TAP TO INSPECT)",
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -605,19 +512,17 @@ fun MatrixScreen(
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .clickable { onSelectRow?.invoke(r) },
+                                    .clickable { onSelectRow?.invoke(r) }
+                                    .testTag("matrix_row_chip_$r"),
                                 color = if (isCurrent) {
-                                    (if (scanMode) NeonGreen else NeonCyan).copy(alpha = 0.25f)
+                                    (if (scanMode) NeonGreen else NeonCyan).copy(alpha = 0.2f)
                                 } else {
-                                    if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0)
-                                },
-                                border = if (isCurrent) {
-                                    androidx.compose.foundation.BorderStroke(1.dp, if (scanMode) NeonGreen else NeonCyan)
-                                } else null
+                                    if (isDark) Color(0x88162032) else Color(0xCCE2E8F0)
+                                }
                             ) {
                                 Text(
                                     text = "R$r",
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
                                     fontSize = 10.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
@@ -630,22 +535,32 @@ fun MatrixScreen(
             }
         }
 
-        // --- HARDWARE C/ARDUINO BITMAP CODE EXPORT ---
-        item {
+        // --- C/ARDUINO BITMAP EXPORT ---
+        item(key = "export") {
+            val hexArrayString = remember(rowHexes, matrixSize) {
+                val typeDef = if (matrixSize == 16) "uint16_t" else "uint8_t"
+                "const $typeDef glyph[$matrixSize] = {\n  " +
+                    rowHexes.chunked(if (matrixSize == 16) 4 else 8)
+                        .joinToString(",\n  ") { it.joinToString(", ") } + "\n};"
+            }
+
             GlassCard(
                 modifier = Modifier.fillMaxWidth(),
                 accentColor = NeonAmber,
                 isDarkTheme = isDark,
                 testTag = "matrix_export_card"
             ) {
-                Column(modifier = Modifier.padding(16.dp)) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "HARDWARE C/ARDUINO BITMAP ARRAY",
+                            text = "C/ARDUINO BITMAP",
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,
@@ -659,45 +574,27 @@ fun MatrixScreen(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val typeDef = if (matrixSize == 16) "uint16_t" else "uint8_t"
-                    val hexArrayString = "const $typeDef glyph[$matrixSize] = {\n  " +
-                        rowHexes.chunked(if (matrixSize == 16) 4 else 8)
-                            .joinToString(",\n  ") { it.joinToString(", ") } + "\n};"
-
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .padding(12.dp)
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonAmber,
+                        cornerRadius = 10
                     ) {
                         Text(
                             text = hexArrayString,
+                            modifier = Modifier.padding(10.dp),
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
                             color = NeonAmber,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (matrixSize == 16) {
-                            "Each row is a 16-bit word (0 to 65535, or uint16_t). Lit LEDs correspond to 1-bits in hardware column multiplexing."
-                        } else {
-                            "Each row is an 8-bit byte (0 to 255, or uint8_t). Lit LEDs correspond to 1-bits in hardware column multiplexing."
-                        },
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }
 
-        item {
-            Spacer(modifier = Modifier.height(24.dp))
+        item(key = "spacer") {
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 }

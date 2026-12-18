@@ -50,11 +50,16 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Surface
 import com.example.data.CodeRepository
 import com.example.data.QuestionType
 import com.example.data.QuizQuestion
+import com.example.data.QuizSectionTab
+import com.example.data.TranslationCategory
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -67,6 +72,17 @@ import com.example.ui.viewmodel.LabUiState
 fun QuizScreen(
     uiState: LabUiState,
     filteredQuestions: List<QuizQuestion>,
+    onSelectSectionTab: (QuizSectionTab) -> Unit,
+    onStartTranslationChallenge: (TranslationCategory, Boolean) -> Unit,
+    onTranslationAnswerChange: (String) -> Unit,
+    onToggleTranslationBit: (Int) -> Unit,
+    onToggleTranslationBcdBit: (Int, Int) -> Unit,
+    onAppendTranslationMorse: (String) -> Unit,
+    onBackspaceTranslation: () -> Unit,
+    onClearTranslationInput: () -> Unit,
+    onPlayTranslationBeacon: () -> Unit,
+    onSubmitTranslation: () -> Unit,
+    onNextTranslation: () -> Unit,
     onSelectTopic: (String) -> Unit,
     onSelectOption: (Int) -> Unit,
     onFillInBlankChange: (String) -> Unit,
@@ -84,13 +100,11 @@ fun QuizScreen(
     val sessionDone = uiState.quizSessionCompleted
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item {
-            Spacer(modifier = Modifier.height(8.dp))
+        item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -98,76 +112,65 @@ fun QuizScreen(
             ) {
                 Column {
                     Text(
-                        text = "INTERACTIVE QUIZ SYSTEM",
-                        fontSize = 20.sp,
+                        text = "QUIZ & TESTING",
+                        fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = FontFamily.Monospace,
                         color = if (isDark) NeonAmber else MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (!sessionDone && currentQuestion != null)
-                            "Question ${uiState.currentQuizIndex + 1} of $totalInTopic (${uiState.selectedQuizTopic})"
-                        else "Topic Complete!",
+                        text = if (uiState.quizSectionTab == QuizSectionTab.TRANSLATION_TEST) {
+                            "ASCII, BCD & Morse translation challenges"
+                        } else if (!sessionDone && currentQuestion != null) {
+                            "Question ${uiState.currentQuizIndex + 1} of $totalInTopic · ${uiState.selectedQuizTopic}"
+                        } else "Topic Complete",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 CyberBadge(
-                    text = "${uiState.quizScore} TOTAL PTS",
+                    text = "${uiState.quizScore} PTS",
                     color = NeonAmber,
                     icon = Icons.Default.School
                 )
             }
         }
 
-        // --- MODULE TOPIC SELECTOR TABS ---
+        // --- SECTION MODE SWITCHER (TRANSLATION TEST vs MODULE QUIZZES) ---
         item {
-            GlassCard(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                accentColor = NeonCyan,
-                isDarkTheme = isDark,
-                testTag = "quiz_topic_selector_card"
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Column(modifier = Modifier.padding(12.dp)) {
-                    Text(
-                        text = "SELECT LEARNING MODULE TO TEST",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = NeonCyan
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    ScrollableTabRow(
-                        selectedTabIndex = CodeRepository.quizTopics.indexOf(uiState.selectedQuizTopic).coerceAtLeast(0),
-                        edgePadding = 0.dp,
-                        containerColor = Color.Transparent,
-                        contentColor = NeonCyan
+                QuizSectionTab.entries.forEach { tab ->
+                    val isSelected = uiState.quizSectionTab == tab
+                    val accent = if (tab == QuizSectionTab.TRANSLATION_TEST) NeonCyan else NeonAmber
+                    Surface(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .clickable { onSelectSectionTab(tab) }
+                            .testTag("quiz_mode_${tab.name.lowercase()}"),
+                        shape = RoundedCornerShape(14.dp),
+                        color = if (isSelected) {
+                            accent.copy(alpha = if (isDark) 0.20f else 0.14f)
+                        } else {
+                            if (isDark) Color(0x660E172A) else Color(0x99FFFFFF)
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (isSelected) accent.copy(alpha = 0.7f)
+                            else (if (isDark) Color.White.copy(alpha = 0.14f) else Color(0xFFCBD5E1))
+                        )
                     ) {
-                        CodeRepository.quizTopics.forEach { topic ->
-                            val isSelected = uiState.selectedQuizTopic.equals(topic, ignoreCase = true)
-                            val topicScore = uiState.topicScores[topic]
-                            Tab(
-                                selected = isSelected,
-                                onClick = { onSelectTopic(topic) },
-                                text = {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = topic,
-                                            fontSize = 11.sp,
-                                            fontFamily = FontFamily.Monospace,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                        if (topicScore != null) {
-                                            Text(
-                                                text = "${topicScore.first}pts (${topicScore.second} ans)",
-                                                fontSize = 9.sp,
-                                                color = if (isSelected) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                                            )
-                                        }
-                                    }
-                                }
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = tab.label,
+                                fontSize = 12.sp,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                color = if (isSelected) accent else MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
@@ -175,15 +178,86 @@ fun QuizScreen(
             }
         }
 
-        // --- SESSION SUMMARY CARD (WHEN FINISHED) ---
-        if (sessionDone) {
+        if (uiState.quizSectionTab == QuizSectionTab.TRANSLATION_TEST) {
+            translationTestItems(
+                uiState = uiState,
+                onStartChallenge = onStartTranslationChallenge,
+                onAnswerInputChange = onTranslationAnswerChange,
+                onToggleBit = onToggleTranslationBit,
+                onToggleBcdBit = onToggleTranslationBcdBit,
+                onAppendMorse = onAppendTranslationMorse,
+                onBackspace = onBackspaceTranslation,
+                onClearInput = onClearTranslationInput,
+                onPlayBeacon = onPlayTranslationBeacon,
+                onSubmit = onSubmitTranslation,
+                onNext = onNextTranslation
+            )
+        } else {
+            // --- MODULE TOPIC SELECTOR TABS ---
             item {
                 GlassCard(
                     modifier = Modifier.fillMaxWidth(),
-                    accentColor = NeonGreen,
+                    accentColor = NeonCyan,
                     isDarkTheme = isDark,
-                    testTag = "quiz_completed_card"
+                    testTag = "quiz_topic_selector_card"
                 ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text(
+                            text = "SELECT LEARNING MODULE TO TEST",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            color = NeonCyan
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        ScrollableTabRow(
+                            selectedTabIndex = CodeRepository.quizTopics.indexOf(uiState.selectedQuizTopic).coerceAtLeast(0),
+                            edgePadding = 0.dp,
+                            containerColor = Color.Transparent,
+                            contentColor = NeonCyan
+                        ) {
+                            CodeRepository.quizTopics.forEach { topic ->
+                                val isSelected = uiState.selectedQuizTopic.equals(topic, ignoreCase = true)
+                                val topicScore = uiState.topicScores[topic]
+                                Tab(
+                                    selected = isSelected,
+                                    onClick = { onSelectTopic(topic) },
+                                    modifier = Modifier.testTag("quiz_topic_${topic.lowercase().replace(" ", "_")}"),
+                                    text = {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                text = topic,
+                                                fontSize = 11.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                            )
+                                            if (topicScore != null) {
+                                                Text(
+                                                    text = "${topicScore.first}pts (${topicScore.second} ans)",
+                                                    fontSize = 9.sp,
+                                                    color = if (isSelected) NeonGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // --- SESSION SUMMARY CARD (WHEN FINISHED) ---
+            if (sessionDone) {
+                item {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        accentColor = NeonGreen,
+                        isDarkTheme = isDark,
+                        testTag = "quiz_completed_card"
+                    ) {
                     Column(
                         modifier = Modifier.padding(20.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
@@ -204,7 +278,7 @@ fun QuizScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = "Results saved to local storage (SharedPreferences).",
+                            text = "Results synced to your cloud account and local cache.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -236,7 +310,7 @@ fun QuizScreen(
                             }
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 val acc = if (uiState.quizCurrentSessionTotal > 0)
-                                    (uiState.quizCurrentSessionScore / (uiState.quizCurrentSessionTotal * 10f) * 100).toInt()
+                                    (uiState.quizCurrentSessionScore / (uiState.quizCurrentSessionTotal * 10f) * 100).toInt().coerceIn(0, 100)
                                 else 100
                                 Text(
                                     text = "$acc%",
@@ -316,15 +390,15 @@ fun QuizScreen(
 
                         if (currentQuestion.codeSnippet != null) {
                             Spacer(modifier = Modifier.height(10.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                                    .padding(10.dp)
+                            LiquidWell(
+                                modifier = Modifier.fillMaxWidth(),
+                                isDarkTheme = isDark,
+                                accentColor = NeonCyan,
+                                cornerRadius = 10
                             ) {
                                 Text(
                                     text = currentQuestion.codeSnippet,
+                                    modifier = Modifier.padding(10.dp),
                                     fontSize = 13.sp,
                                     fontFamily = FontFamily.Monospace,
                                     color = NeonCyan,
@@ -333,32 +407,34 @@ fun QuizScreen(
                             }
                         }
 
-                        // --- PATTERN IDENTIFICATION 8x8 LED MATRIX PREVIEW ---
+                        // --- PATTERN IDENTIFICATION 8x8 LED MATRIX PREVIEW (SINGLE CANVAS) ---
                         if (currentQuestion.questionType == QuestionType.PATTERN_IDENTIFICATION && currentQuestion.matrixPatternRows != null) {
                             Spacer(modifier = Modifier.height(14.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isDark) Color(0xFF030712) else Color(0xFFE2E8F0))
-                                    .padding(12.dp),
+                            val offLedColor = if (isDark) Color(0xFF1E293B) else Color(0xFFCBD5E1)
+                            LiquidWell(
+                                modifier = Modifier.fillMaxWidth(),
+                                isDarkTheme = isDark,
+                                accentColor = NeonPink,
+                                cornerRadius = 12,
                                 contentAlignment = Alignment.Center
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                androidx.compose.foundation.Canvas(
+                                    modifier = Modifier
+                                        .padding(12.dp)
+                                        .size(152.dp)
+                                ) {
+                                    val step = size.width / 8f
+                                    val rPx = step * 0.36f
                                     for (r in 0 until 8) {
                                         val rowVal = currentQuestion.matrixPatternRows.getOrElse(r) { 0 }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            for (c in 0 until 8) {
-                                                val isLit = ((rowVal shr (7 - c)) and 1) == 1
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(16.dp)
-                                                        .clip(CircleShape)
-                                                        .background(
-                                                            if (isLit) NeonPink else (if (isDark) Color(0xFF1E293B) else Color(0xFFCBD5E1))
-                                                        )
-                                                )
-                                            }
+                                        val cy = r * step + step * 0.5f
+                                        for (c in 0 until 8) {
+                                            val isLit = ((rowVal shr (7 - c)) and 1) == 1
+                                            drawCircle(
+                                                color = if (isLit) NeonPink else offLedColor,
+                                                radius = rPx,
+                                                center = androidx.compose.ui.geometry.Offset(c * step + step * 0.5f, cy)
+                                            )
                                         }
                                     }
                                 }
@@ -418,7 +494,7 @@ fun QuizScreen(
                                             isSubmitted && isCorrectOption -> NeonGreen.copy(alpha = 0.15f)
                                             isSubmitted && isSelected && !isCorrectOption -> NeonPink.copy(alpha = 0.15f)
                                             isSelected -> NeonCyan.copy(alpha = 0.15f)
-                                            else -> if (isDark) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+                                            else -> if (isDark) Color(0x880B1426) else Color(0xCCF8FAFC)
                                         }
 
                                         Box(
@@ -503,11 +579,12 @@ fun QuizScreen(
                                 enabled = canSubmit,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = if (isDark) NeonCyan else MaterialTheme.colorScheme.primary,
-                                    contentColor = Color.Black
+                                    contentColor = if (isDark) Color(0xFF041C24) else Color.White
                                 ),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .testTag("submit_quiz_button")
                             ) {
                                 Text(
@@ -521,11 +598,12 @@ fun QuizScreen(
                                 onClick = onNextQuestion,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = NeonGreen,
-                                    contentColor = Color.Black
+                                    contentColor = Color(0xFF032116)
                                 ),
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .height(48.dp)
                                     .testTag("next_quiz_button")
                             ) {
                                 Text(
@@ -600,6 +678,7 @@ fun QuizScreen(
                     }
                 }
             }
+        }
         }
 
         item {

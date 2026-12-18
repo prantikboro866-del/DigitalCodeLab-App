@@ -1,0 +1,213 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all reads and writes unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HARDENED HELPERS ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+    function isValidUserLabProfile(data) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId.size() >= 1 &&
+             data.userId.size() <= 128 &&
+             data.displayName is string &&
+             data.displayName.size() >= 1 &&
+             data.displayName.size() <= 80 &&
+             (!('photoUrl' in data) || data.photoUrl == null || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.totalQuizScore is int &&
+             data.totalQuizScore >= 0 &&
+             data.totalQuizScore <= 1000000 &&
+             data.totalAnswered is int &&
+             data.totalAnswered >= 0 &&
+             data.totalAnswered <= 100000 &&
+             data.completedTopics is list &&
+             data.completedTopics.size() <= 20 &&
+             (data.completedTopics.size() == 0 || (data.completedTopics[0] is string && data.completedTopics[0].size() <= 64)) &&
+             (!('playgroundText' in data) || data.playgroundText == null || (data.playgroundText is string && data.playgroundText.size() <= 32));
+    }
+
+    function isValidTopicProgress(data, userId) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId == userId &&
+             data.topic is string &&
+             data.topic.size() >= 1 &&
+             data.topic.size() <= 50 &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 100000 &&
+             data.answered is int &&
+             data.answered >= 0 &&
+             data.answered <= 10000;
+    }
+
+    function isValidQuizAttempt(data, userId) {
+      return data.userId is string &&
+             data.userId == request.auth.uid &&
+             data.userId == userId &&
+             data.topic is string &&
+             data.topic.size() >= 1 &&
+             data.topic.size() <= 50 &&
+             data.score is int &&
+             data.score >= 0 &&
+             data.score <= 1000 &&
+             data.totalQuestions is int &&
+             data.totalQuestions >= 1 &&
+             data.totalQuestions <= 100;
+    }
+
+    // --- USER PROFILE & AGGREGATE LAB PROGRESS ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId',
+                         'displayName',
+                         'totalQuizScore',
+                         'totalAnswered',
+                         'completedTopics',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId',
+                         'displayName',
+                         'photoUrl',
+                         'totalQuizScore',
+                         'totalAnswered',
+                         'completedTopics',
+                         'playgroundText',
+                         'createdAt',
+                         'updatedAt'
+                       ]) &&
+                       incoming().createdAt is timestamp &&
+                       incoming().createdAt <= request.time &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time &&
+                       isValidUserLabProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserLabProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedAt is timestamp &&
+                       incoming().updatedAt <= request.time && (
+                         // Action: Sync user profile metadata
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']) ||
+                         // Action: Update quiz totals & completed roadmap topics
+                         incoming().diff(existing()).affectedKeys().hasOnly(['totalQuizScore', 'totalAnswered', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['completedTopics', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['playgroundText', 'updatedAt']) ||
+                         incoming().diff(existing()).affectedKeys().hasOnly(['totalQuizScore', 'totalAnswered', 'completedTopics', 'playgroundText', 'updatedAt'])
+                       );
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- PER-TOPIC QUIZ STATS SUBCOLLECTION ---
+      match /topicProgress/{topicId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(topicId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(topicId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'topic',
+                           'score',
+                           'answered',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'topic',
+                           'score',
+                           'answered',
+                           'createdAt',
+                           'updatedAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         isValidTopicProgress(incoming(), userId);
+
+        allow update: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(topicId) &&
+                         isValidTopicProgress(incoming(), userId) &&
+                         incoming().userId == existing().userId &&
+                         incoming().topic == existing().topic &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().updatedAt is timestamp &&
+                         incoming().updatedAt <= request.time &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['score', 'answered', 'updatedAt']);
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(topicId);
+      }
+
+      // --- QUIZ ATTEMPT HISTORY SUBCOLLECTION ---
+      match /quizAttempts/{attemptId} {
+        allow get: if isOwner(userId) && isValidId(userId) && isValidId(attemptId);
+        allow list: if isOwner(userId) && isValidId(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(userId) &&
+                         isValidId(attemptId) &&
+                         incoming().keys().hasAll([
+                           'userId',
+                           'topic',
+                           'score',
+                           'totalQuestions',
+                           'createdAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId',
+                           'topic',
+                           'score',
+                           'totalQuestions',
+                           'createdAt'
+                         ]) &&
+                         incoming().createdAt is timestamp &&
+                         incoming().createdAt <= request.time &&
+                         isValidQuizAttempt(incoming(), userId);
+
+        // Quiz attempt records are immutable once logged
+        allow update: if false;
+
+        allow delete: if isOwner(userId) && isValidId(userId) && isValidId(attemptId);
+      }
+    }
+  }
+}

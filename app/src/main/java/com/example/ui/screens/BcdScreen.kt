@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.CodeRepository
 import com.example.ui.components.CyberBadge
 import com.example.ui.components.GlassCard
+import com.example.ui.components.LiquidWell
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonGreen
@@ -65,11 +66,13 @@ fun BcdScreen(
 ) {
     val isDark = uiState.isDarkTheme
     val input = uiState.bcdInput.ifEmpty { "0" }
-    val bcdDigits = CodeRepository.decimalToBcd(input)
-    val pureBinary = try {
-        input.toInt().toString(2).padStart(8, '0')
-    } catch (e: Exception) {
-        "0"
+    val bcdDigits = androidx.compose.runtime.remember(input) { CodeRepository.decimalToBcd(input) }
+    val pureBinary = androidx.compose.runtime.remember(input) {
+        try {
+            input.toInt().toString(2).padStart(8, '0')
+        } catch (e: Exception) {
+            "0"
+        }
     }
 
     LazyColumn(
@@ -185,14 +188,15 @@ fun BcdScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         bcdDigits.forEach { bcd ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isDark) Color(0xFF0F172A) else Color(0xFFE2E8F0))
-                                    .border(1.dp, NeonCyan.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                    .padding(12.dp)
+                            LiquidWell(
+                                isDarkTheme = isDark,
+                                accentColor = NeonCyan,
+                                cornerRadius = 12
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
                                     Text(
                                         text = "Digit '${bcd.digit}'",
                                         fontSize = 14.sp,
@@ -230,14 +234,13 @@ fun BcdScreen(
                     Spacer(modifier = Modifier.height(16.dp))
 
                     // Final BCD result
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(if (isDark) Color(0xFF030712) else Color(0xFFF1F5F9))
-                            .padding(12.dp)
+                    LiquidWell(
+                        modifier = Modifier.fillMaxWidth(),
+                        isDarkTheme = isDark,
+                        accentColor = NeonGreen,
+                        cornerRadius = 12
                     ) {
-                        Column {
+                        Column(modifier = Modifier.padding(12.dp)) {
                             Text(
                                 text = "FINAL BCD ENCODING:",
                                 fontSize = 10.sp,
@@ -287,64 +290,66 @@ fun BcdScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
-                                .padding(10.dp)
+                        LiquidWell(
+                            modifier = Modifier.weight(1f),
+                            isDarkTheme = isDark,
+                            accentColor = NeonGreen,
+                            cornerRadius = 10
                         ) {
-                            Text(
-                                text = "BCD ($input)",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = NeonGreen
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = bcdDigits.joinToString(" ") { it.bcd4Bit },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "• Easy 7-segment display\n• No rounding drift\n• Uses more memory",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "BCD ($input)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = NeonGreen
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = bcdDigits.joinToString(" ") { it.bcd4Bit },
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "• Easy 7-segment display\n• No rounding drift\n• Uses more memory",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0))
-                                .padding(10.dp)
+                        LiquidWell(
+                            modifier = Modifier.weight(1f),
+                            isDarkTheme = isDark,
+                            accentColor = NeonCyan,
+                            cornerRadius = 10
                         ) {
-                            Text(
-                                text = "Pure Binary ($input)",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = NeonCyan
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = pureBinary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "• Optimal ALU arithmetic\n• Compact bit storage\n• Harder to print decimal",
-                                fontSize = 10.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Text(
+                                    text = "Pure Binary ($input)",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = NeonCyan
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = pureBinary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "• Optimal ALU arithmetic\n• Compact bit storage\n• Harder to print decimal",
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -372,7 +377,10 @@ fun BcdScreen(
                             fontFamily = FontFamily.Monospace,
                             color = NeonPurple
                         )
-                        IconButton(onClick = onNextPractice) {
+                        IconButton(
+                            onClick = onNextPractice,
+                            modifier = Modifier.testTag("bcd_practice_refresh")
+                        ) {
                             Icon(Icons.Default.Refresh, contentDescription = "New question", tint = NeonPurple)
                         }
                     }
@@ -391,18 +399,26 @@ fun BcdScreen(
                     val target = uiState.bcdPracticeTarget
                     val d1 = target / 10
                     val d2 = target % 10
-                    val correctBcd = "${d1.toString(2).padStart(4, '0')} ${d2.toString(2).padStart(4, '0')}"
-                    val wrong1 = "${(d1 + 1).toString(2).padStart(4, '0')} ${d2.toString(2).padStart(4, '0')}"
-                    val wrong2 = target.toString(2).padStart(8, '0')
-
-                    val options = listOf(correctBcd, wrong1, wrong2).shuffled()
+                    val options = androidx.compose.runtime.remember(target) {
+                        val correctBcd = "${d1.toString(2).padStart(4, '0')} ${d2.toString(2).padStart(4, '0')}"
+                        val wrong1 = "${((d1 + 1) % 10).toString(2).padStart(4, '0')} ${d2.toString(2).padStart(4, '0')}"
+                        val wrong2 = "${d1.toString(2).padStart(4, '0')} ${((d2 + 2) % 10).toString(2).padStart(4, '0')}"
+                        val wrong3 = target.toString(2).padStart(8, '0')
+                        listOf(correctBcd, wrong1, wrong2, wrong3).distinct().take(3).shuffled()
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        options.forEach { opt ->
+                        options.forEachIndexed { idx, opt ->
+                            val isSelected = uiState.bcdPracticeSelected == opt
                             OutlinedButton(
                                 onClick = { onSubmitPractice(opt) },
-                                modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(8.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("bcd_practice_option_$idx"),
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (isSelected) NeonPurple.copy(alpha = 0.16f) else Color.Transparent
+                                )
                             ) {
                                 Text(
                                     text = opt,
@@ -421,11 +437,12 @@ fun BcdScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(6.dp))
+                                .clip(RoundedCornerShape(8.dp))
                                 .background(
                                     if (isCorrect) NeonGreen.copy(alpha = 0.2f) else NeonPink.copy(alpha = 0.2f)
                                 )
                                 .padding(10.dp)
+                                .testTag("bcd_practice_feedback")
                         ) {
                             Icon(
                                 imageVector = if (isCorrect) Icons.Default.CheckCircle else Icons.Default.Close,

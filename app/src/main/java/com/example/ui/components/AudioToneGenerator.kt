@@ -3,6 +3,7 @@ package com.example.ui.components
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -13,9 +14,11 @@ object AudioToneGenerator {
     private const val FREQUENCY = 750.0 // 750 Hz cyber beep
 
     suspend fun playTone(durationMs: Long, volume: Float = 0.5f) {
+        if (durationMs <= 0L) return
         withContext(Dispatchers.IO) {
+            var audioTrack: AudioTrack? = null
             try {
-                val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
+                val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt().coerceAtLeast(1)
                 val samples = ShortArray(numSamples)
                 for (i in 0 until numSamples) {
                     val angle = 2.0 * Math.PI * i / (SAMPLE_RATE / FREQUENCY)
@@ -24,7 +27,7 @@ object AudioToneGenerator {
                         i < 200 -> i / 200.0
                         i > numSamples - 200 -> (numSamples - i) / 200.0
                         else -> 1.0
-                    }
+                    }.coerceIn(0.0, 1.0)
                     samples[i] = (sin(angle) * Short.MAX_VALUE * volume * envelope).toInt().toShort()
                 }
 
@@ -34,7 +37,7 @@ object AudioToneGenerator {
                     AudioFormat.ENCODING_PCM_16BIT
                 ).coerceAtLeast(samples.size * 2)
 
-                val audioTrack = AudioTrack.Builder()
+                audioTrack = AudioTrack.Builder()
                     .setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -55,10 +58,13 @@ object AudioToneGenerator {
                 audioTrack.write(samples, 0, samples.size)
                 audioTrack.play()
                 delay(durationMs)
-                audioTrack.stop()
-                audioTrack.release()
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 // Graceful fallback if audio is not supported in environment
+            } finally {
+                runCatching { audioTrack?.stop() }
+                runCatching { audioTrack?.release() }
             }
         }
     }
